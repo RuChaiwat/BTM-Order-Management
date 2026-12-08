@@ -73,6 +73,15 @@ export const CONFIG_CATEGORIES: ConfigCategoryMeta[] = [
 export const HANDHELD_IDLE_KEY = 'handheld.idle_return_minutes'
 export const HANDHELD_IDLE_DEFAULT = 60
 
+/** Packing: whether Final Close (Admin Verification) hands an order on to the Pack queue
+ * (orders.pack_status = 'pending') or leaves it alone (pack_status stays NULL, same as any order
+ * packed outside this system -- see migration 0035's go-live note). Read by
+ * /api/admin-verifications. Turning this off only stops NEW Final Closes from entering the queue;
+ * it never pulls orders already in Pack back out, and turning it back on later never backfills
+ * orders Final Closed while it was off. */
+export const PACKING_ENABLED_KEY = 'packing.enabled'
+export const PACKING_ENABLED_DEFAULT = 'enabled'
+
 /** Packing: shortest time (minutes) allowed between the start scan and finishing an order on the
  * Pack Handheld, for both Completed and Completed with Short. Read by /api/handheld/pack. */
 export const PACKING_MIN_DURATION_KEY = 'packing.min_duration_minutes'
@@ -418,6 +427,23 @@ export const CONFIG_FIELDS: ConfigFieldMeta[] = [
     min: 1,
     max: 60,
     defaultValue: '5',
+  },
+  {
+    key: PACKING_ENABLED_KEY,
+    category: 'packing',
+    labelEn: 'Pack queue',
+    labelTh: 'ส่งงานต่อให้ Pack',
+    descriptionEn:
+      'Whether Final Close (Admin Verification) sends an order on to the Pack queue. Turn off for go-live phases where only Picking is live yet -- Final Closed orders are simply not queued for Pack (packed outside this system instead). Turning this back on only affects orders Final Closed afterward; nothing already Final Closed is pulled in retroactively.',
+    descriptionTh:
+      'กำหนดว่าเมื่อ Final Close (Admin Verification) แล้ว จะส่งออเดอร์ต่อเข้าคิว Pack หรือไม่ ปิดไว้ได้ในช่วง go-live ที่เปิดใช้งานเฉพาะฝั่ง Picking — ออเดอร์ที่ Final Close จะไม่ถูกส่งเข้าคิว Pack (ไปแพ็กนอกระบบแทน) หากเปิดกลับมาทีหลัง จะมีผลเฉพาะออเดอร์ที่ Final Close หลังจากเปิดเท่านั้น ออเดอร์เก่าที่ Final Close ไปแล้วตอนปิดอยู่จะไม่ถูกดึงเข้าคิวย้อนหลัง',
+    kind: 'choice',
+    unit: '',
+    options: [
+      { value: 'enabled', labelEn: 'Send to Pack', labelTh: 'ส่งต่อให้ Pack' },
+      { value: 'disabled', labelEn: 'Do not send to Pack', labelTh: 'ไม่ส่งต่อให้ Pack' },
+    ],
+    defaultValue: PACKING_ENABLED_DEFAULT,
   },
   {
     key: PACKING_MIN_DURATION_KEY,

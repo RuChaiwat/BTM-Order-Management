@@ -3,6 +3,8 @@ import { dbErrorTh, orderStatusTh } from '@/lib/apiError'
 import { requireRole } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { writeAudit, writeStatusHistory } from '@/lib/audit'
+import { getActiveConfig } from '@/lib/queries/config'
+import { PACKING_ENABLED_KEY, PACKING_ENABLED_DEFAULT } from '@/lib/configCatalog'
 
 interface LineInput {
   line_id: string
@@ -96,8 +98,16 @@ export async function POST(request: Request) {
   // and stops immediately, instead of both writing (and clobbering each other's) picker_completion_
   // lines rows.
   // Final Close also drops the order into the Packing queue (migration 0035) -- same statement, so
-  // an order can never be Final Closed without becoming packable.
-  const orderPatch = decision === 'final_close' ? { status: newStatus, pack_status: 'pending', pack_ready_at: new Date().toISOString() } : { status: newStatus }
+  // an order can never be Final Closed without becoming packable -- unless Pack is turned off
+  // (Configuration > Packing > Pack queue, e.g. a go-live phase with only Picking live yet), in
+  // which case pack_status stays NULL, same as an order packed outside this system.
+  const packingEnabled = ((await getActiveConfig(admin, [PACKING_ENABLED_KEY])).value(PACKING_ENABLED_KEY) ?? PACKING_ENABLED_DEFAULT) !== 'disabled'
+  const orderPatch =
+    decision === 'final_close'
+      ? packingEnabled
+        ? { status: newStatus, pack_status: 'pending', pack_ready_at: new Date().toISOString() }
+        : { status: newStatus }
+      : { status: newStatus }
   const { data: updatedOrder } = await admin.from('orders').update(orderPatch).eq('order_id', order_id).eq('status', order.status).select('order_id').maybeSingle()
   if (!updatedOrder) {
     return NextResponse.json({ error: 'Order นี้เพิ่งถูกตรวจสอบจากเครื่องอื่น กรุณารีเฟรชแล้วลองใหม่' }, { status: 409 })

@@ -21,10 +21,10 @@ export const metadata: Metadata = {
   },
 }
 
-// Colors the browser's own chrome (Android Chrome's address/status bar, iOS Safari's top bar)
-// with the brand red -- matches manifest.ts's theme_color for the installed/standalone case.
+// Colors the browser's own chrome (Android Chrome's address/status bar, iOS Safari's top bar) --
+// matches manifest.ts's theme_color for the installed/standalone case.
 export const viewport: Viewport = {
-  themeColor: '#D6011B',
+  themeColor: '#000000',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

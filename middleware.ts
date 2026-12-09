@@ -6,5 +6,8 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  // manifest.webmanifest added alongside favicon.ico -- same reasoning: a static, public file a
+  // browser fetches on its own (deciding whether to offer "Add to Home screen"/install) before, or
+  // without, any login session, so it must resolve as itself instead of redirecting to /login.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
 }

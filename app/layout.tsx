@@ -12,6 +12,13 @@ const notoSansThai = Noto_Sans_Thai({
 export const metadata: Metadata = {
   title: 'Beautrium OMS',
   description: 'Order Consolidation + Order Picking Productivity',
+  // Older/more reliably-supported iOS mechanism (pre-dates and sits alongside manifest.ts's
+  // "display: standalone") for an installed icon to open full-screen without Safari's own chrome.
+  appleWebApp: {
+    capable: true,
+    title: 'Beautrium',
+    statusBarStyle: 'black-translucent',
+  },
 }
 
 // Colors the browser's own chrome (Android Chrome's address/status bar, iOS Safari's top bar)

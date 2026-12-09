@@ -1,21 +1,23 @@
 import type { MetadataRoute } from 'next'
 
 /** PWA manifest -- lets Chrome/Edge/Android show the Beautrium logo (not a generic page
- * screenshot) when "Add to Home screen" is used, e.g. on a warehouse Handheld, and opens
- * standalone (no browser address bar) once added.
+ * screenshot) when "Add to Home screen" is used, and opens standalone (no browser address bar)
+ * once added.
  *
- * start_url is deliberately omitted: this one manifest is shared by every page, and a fixed
- * start_url ('/') would send an installed shortcut there regardless of which page it was actually
- * installed from -- breaking exactly the case this exists for, since /handheld is intentionally
- * public (no login, see middleware.ts) but '/' is not. Per the Web App Manifest spec, an absent
- * start_url defaults to the URL of the page the manifest was linked from, so installing from
- * /handheld opens /handheld (no login), installing from any other page opens that page (login
- * gate applies as normal). */
+ * start_url/scope are hardcoded to /handheld rather than left to default to "whichever page you
+ * installed from": that default is what the Web App Manifest spec says, but iOS Safari doesn't
+ * reliably honor it -- in testing, an installed icon opened '/' (which requires login) regardless
+ * of having been added from /handheld (intentionally public, no login -- see middleware.ts).
+ * /handheld is also the only real "Add to Home Screen" use case this app has (a shared warehouse
+ * Handheld's one shortcut) -- office users sign in from a desktop browser, not a home-screen icon
+ * -- so hardcoding it loses nothing and removes the iOS ambiguity entirely. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Beautrium OMS',
     short_name: 'Beautrium',
     description: 'Order Consolidation + Order Picking Productivity',
+    start_url: '/handheld',
+    scope: '/handheld',
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#D6011B',

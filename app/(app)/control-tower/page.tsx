@@ -5,7 +5,7 @@ import { KpiCard } from '@/components/KpiCard'
 import { getSessionUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getControlTowerData } from '@/lib/queries/controlTower'
-import { ALERT_COLOR, ALERT_BADGE_TONE, PICK_AGE_COLOR, PICK_AGE_LABEL_COLOR } from '@/lib/alertColors'
+import { ALERT_COLOR, ALERT_BADGE_TONE, PICK_AGE_COLOR, PICK_AGE_LABEL_COLOR, PICK_AGE_ROW_BG } from '@/lib/alertColors'
 import { requireMenuAccess } from '@/lib/pageAccess'
 import { getRefreshIntervalMs } from '@/lib/queries/config'
 import { AUTO_REFRESH_KEYS } from '@/lib/configCatalog'
@@ -18,9 +18,9 @@ import { Legend } from '@/components/Legend'
 export const dynamic = 'force-dynamic'
 
 const ZONE_ROW_STYLE: Record<string, { background?: string }> = {
-  critical: { background: 'var(--color-danger-bg)' },
-  overdue: { background: '#FFF7ED' },
-  warning: { background: 'var(--color-warning-bg)' },
+  critical: { background: PICK_AGE_ROW_BG.red },
+  overdue: { background: PICK_AGE_ROW_BG.orange },
+  warning: { background: PICK_AGE_ROW_BG.yellow },
   none: {},
 }
 
@@ -197,9 +197,9 @@ export default async function ControlTowerPage() {
               style={{ marginTop: 6 }}
               note="สีแถว:"
               items={[
-                { color: ZONE_ROW_STYLE.warning.background ?? '', label: 'มี Order ใกล้เกินกำหนด' },
-                { color: ZONE_ROW_STYLE.overdue.background ?? '', label: 'มี Order เกินกำหนด' },
-                { color: ZONE_ROW_STYLE.critical.background ?? '', label: 'มี Order วิกฤต' },
+                { color: PICK_AGE_COLOR.yellow, label: 'มี Order ใกล้เกินกำหนด' },
+                { color: PICK_AGE_COLOR.orange, label: 'มี Order เกินกำหนด' },
+                { color: PICK_AGE_COLOR.red, label: 'มี Order วิกฤต' },
               ]}
             />
 

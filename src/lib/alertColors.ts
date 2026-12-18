@@ -58,6 +58,17 @@ export const PICK_AGE_LABEL_COLOR: Record<'yellow' | 'orange' | 'red', string> =
   red: '#DC2626',
 }
 
+/** Pale row-highlight tints for the same bands -- one clear step apart from each other (unlike the
+ * near-identical near-white triplet this replaced, which read as "all the same colour" at a
+ * glance), for colouring a whole row/zone by its worst alert (Control Tower's Zone Overview). Not
+ * for the Legend dot itself -- that wants PICK_AGE_COLOR's vivid version, same as every other
+ * legend/chip in the app (see Legend.tsx's own doc comment). */
+export const PICK_AGE_ROW_BG: Record<'yellow' | 'orange' | 'red', string> = {
+  yellow: '#FEF3C7',
+  orange: '#FFEDD5',
+  red: '#FEE2E2',
+}
+
 /** Matching priority tiers (P1 highest match confidence -> P4 lowest). */
 export const PRIORITY_COLOR: Record<string, string> = {
   P1: '#16A34A',

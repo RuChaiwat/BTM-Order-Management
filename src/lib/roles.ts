@@ -54,10 +54,10 @@ export const ROLE_LABELS: Record<string, string> = {
 // (homePathForRole below). Warehouse Manager gets every Packing dashboard (21, 22 view-only, 25,
 // 26) but none of the Packing action screens.
 export const ROLE_MENU_ACCESS: Record<string, number[]> = {
-  system_admin: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
+  system_admin: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
   pack_supervisor: [21, 22, 23, 24, 25, 26, 27],
-  warehouse_manager: [1, 3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 25, 26],
-  supervisor: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 19, 20],
+  warehouse_manager: [1, 3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 25, 26, 28],
+  supervisor: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 19, 20, 28],
   zone_controller: [1, 3, 8, 9, 10, 11, 12, 19, 20],
   viewer: [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 16, 19],
 }

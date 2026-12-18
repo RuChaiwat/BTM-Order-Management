@@ -5,7 +5,7 @@ import { getHandheldIdleMinutes } from '@/lib/handheld'
 
 // Reads Configuration > Handheld on every load.
 export const dynamic = 'force-dynamic'
-import { PickCompletionBoard } from '@/components/pickCompletion/PickCompletionBoard'
+import { PickCheckinBoard } from '@/components/pickCompletion/PickCheckinBoard'
 
 /**
  * Deliberately public, unauthenticated page for a Picker's own Handheld device -- no
@@ -18,6 +18,11 @@ import { PickCompletionBoard } from '@/components/pickCompletion/PickCompletionB
  *
  * A device is set up ONCE to always open this exact URL (bookmark/kiosk shortcut) -- the same
  * "configure the device once" pattern as Work Assignment's Chrome --kiosk-printing shortcut.
+ *
+ * Renders PickCheckinBoard, not the shared PickCompletionBoard: Check-in (scan validates +
+ * starts the round in one step, no order-scan step), the running timer, the GPS pings and the
+ * 5-minute-minimum gate are all Handheld-only concepts (Pick Check-in feature) that don't belong
+ * on the office-operated /pick-completion page, which still uses PickCompletionBoard unchanged.
  */
 export default async function HandheldPickCompletionPage() {
   const idleMinutes = await getHandheldIdleMinutes(createAdminClient())
@@ -27,7 +32,7 @@ export default async function HandheldPickCompletionPage() {
         <TopBar title="Pick Completion" subtitle="ปิดงานหยิบของฉัน">
           <HandheldNav idleMinutes={idleMinutes} />
         </TopBar>
-        <PickCompletionBoard apiBase="/api/handheld/picker-completions" showReprint={false} showUnassign={false} />
+        <PickCheckinBoard />
       </div>
     </div>
   )

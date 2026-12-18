@@ -48,14 +48,22 @@ export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: 
  * step being "too small" alone. Returned as an absolute timestamp (not a minutes count) so the
  * client can keep ticking the elapsed time live between refreshes, the same way Live Packing
  * Monitor ticks its own timers off each session's absolute started_at. Null when there's no ping
- * yet (just checked in, nothing to judge movement against). */
-export function stalledSince(pings: { lat: number; lng: number; recorded_at: string }[], stallDistanceMeters: number): string | null {
+ * yet (just checked in, nothing to judge movement against).
+ *
+ * The distance check is widened by each ping's own reported accuracy_m: a network/coarse-location
+ * reading (PickCheckinBoard uses enableHighAccuracy: false) is only accurate to its own radius, so
+ * two readings of the SAME real spot can genuinely differ by their COMBINED radii from measurement
+ * noise alone -- observed in real test data: ~17m apart with ~17-21m reported accuracy on each
+ * reading, while the picker hadn't moved, which a flat stallDistanceMeters (default 15m) wrongly
+ * read as movement and never let a stall accumulate. */
+export function stalledSince(pings: { lat: number; lng: number; recorded_at: string; accuracy_m?: number | null }[], stallDistanceMeters: number): string | null {
   if (pings.length === 0) return null
   const latest = pings[pings.length - 1]
   let since = latest.recorded_at
   for (let i = pings.length - 2; i >= 0; i--) {
     const p = pings[i]
-    if (haversineMeters(p.lat, p.lng, latest.lat, latest.lng) > stallDistanceMeters) break
+    const tolerance = stallDistanceMeters + (p.accuracy_m ?? 0) + (latest.accuracy_m ?? 0)
+    if (haversineMeters(p.lat, p.lng, latest.lat, latest.lng) > tolerance) break
     since = p.recorded_at
   }
   return since

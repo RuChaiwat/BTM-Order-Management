@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   await admin.from('picker_locations').insert({ session_id, picker_id: session.picker_id, lat, lng, accuracy_m: typeof accuracy === 'number' ? accuracy : null })
 
   const stall = await getPickStallSettings(admin)
-  const { data: pings } = await admin.from('picker_locations').select('lat, lng, recorded_at').eq('session_id', session_id).order('recorded_at')
+  const { data: pings } = await admin.from('picker_locations').select('lat, lng, recorded_at, accuracy_m').eq('session_id', session_id).order('recorded_at')
   const since = stalledSince(pings ?? [], stall.stallDistanceMeters)
   const stalledMinutes = since ? (Date.now() - new Date(since).getTime()) / 60_000 : 0
   const { data: openEvent } = await admin.from('pick_stall_events').select('event_id').eq('session_id', session_id).eq('status', 'open').maybeSingle()

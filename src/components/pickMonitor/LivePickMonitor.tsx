@@ -38,7 +38,6 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [sent, setSent] = useState(false)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -66,8 +65,8 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
       const res = await apiFetch('/api/pick-checkin/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ picker_id: selected.picker_id, message: message.trim() }) })
       const body = await res.json()
       if (!res.ok) throw new Error(body.error)
-      setSent(true)
       setMessage('')
+      setSelected(null)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -129,7 +128,6 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
                 type="button"
                 onClick={() => {
                   setError(null)
-                  setSent(false)
                   setMessage('')
                   setSelected(c)
                 }}
@@ -171,7 +169,6 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
                 maxLength={500}
                 style={{ width: '100%', minHeight: 64, border: '1px solid var(--color-border)', borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontFamily: 'inherit' }}
               />
-              {sent && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-success-dark, #15803D)' }}>✓ ส่งแล้ว</div>}
               {error && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-danger)' }}>{error}</div>}
             </div>
           )}

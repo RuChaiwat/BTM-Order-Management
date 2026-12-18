@@ -141,7 +141,7 @@ export function LivePickMonitor({ checkins, stallAlertMinutes, canMessage }: { c
                   setSelected(c)
                 }}
                 title={`${c.pickerName} · ${c.openOrders} order`}
-                style={{ position: 'relative', opacity: dim ? 0.25 : 1, minHeight: 92, borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-surface, #fff)', padding: 0, overflow: 'hidden', cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', color: 'inherit' }}
+                style={{ display: 'flex', flexDirection: 'column', position: 'relative', opacity: dim ? 0.25 : 1, minHeight: 92, borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-surface, #fff)', padding: 0, overflow: 'hidden', cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', color: 'inherit' }}
               >
                 <div style={{ background: color, height: 8 }} />
                 {band === 'red' && <AlertMark />}

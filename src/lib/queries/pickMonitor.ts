@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { stalledSince, type PickStallSettings } from '../pickCheckin'
+import { bangkokDateKey, bangkokDayRange } from '../formatDate'
 
 const CHUNK = 150
 
@@ -24,68 +24,98 @@ export interface LiveCheckin {
   pickerName: string
   started_at: string
   openOrders: number
-  /** timestamp since which position hasn't moved, or null if no ping yet (just checked in) --
-   * absolute, not a minutes count, so the client can tick elapsed time live between refreshes. */
-  stalledSince: string | null
-  /** last known position, if any */
-  lastLat: number | null
-  lastLng: number | null
+  /** Unique zone_code(s) of batches this picker still has an open order in, comma-joinable for
+   * display. A Consolidation Batch's zone_code is the literal 'MULTI' sentinel (migration 0027) --
+   * shown as-is rather than resolved to the individual zones it actually touches, same treatment
+   * Zone Dashboard gives it for banding purposes. */
+  zones: string[]
+  /** ISO timestamp of the OLDEST still-open order assigned to this picker, EXCLUDING Consolidation
+   * Batch orders (their cycle time is dominated by Sort, not this picker's own pace -- same
+   * exclusion as Picker Productivity, src/lib/queries/productivity.ts). Drives the tile's colour
+   * band via pickSlaBand, same order_sla.* thresholds used everywhere else an order's age is
+   * shown. Null if every open order of theirs is a Consolidation Batch order (or, defensively, has
+   * no assigned_time) -- nothing of their own to age. */
+  oldestAssignedTime: string | null
+  /** true while this picker has an unresolved GPS-stall alert (picking.stall_alert_minutes,
+   * pick_stall_events) -- independent of the tile's colour band. */
+  hasOpenStallAlert: boolean
+  /** absolute timestamp the current open stall alert began, for ticking "หยุดนิ่งมาแล้ว..." live in
+   * the detail modal; null when hasOpenStallAlert is false. */
+  openStallSince: string | null
+  /** how many stall-alert events (open + resolved) this picker has had today (Bangkok calendar
+   * day) -- survives the alert resolving, unlike hasOpenStallAlert. */
+  stallEventsToday: number
 }
 
 /** Live Picking Monitor's data: every open Check-in session for this warehouse, each picker's
- * still-open order count, and how long their GPS position has gone unmoved (null until the first
- * ping arrives). Mirrors getLiveMonitorData's shape (src/lib/queries/packing.ts). */
-export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCode: string, stall: PickStallSettings) {
+ * still-open order count and zone(s), their oldest order's age (drives the tile's colour band),
+ * and their GPS-stall alert state (separate signal -- see pick_stall_events, migration 0043).
+ * Mirrors getLiveMonitorData's shape (src/lib/queries/packing.ts). */
+export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCode: string): Promise<{ checkins: LiveCheckin[] }> {
   const { data: sessions } = await db.from('picker_checkin_sessions').select('session_id, picker_id, started_at').eq('warehouse_code', warehouseCode).is('ended_at', null).order('started_at')
   const open = sessions ?? []
-  if (open.length === 0) return { checkins: [] as LiveCheckin[] }
+  if (open.length === 0) return { checkins: [] }
 
   const pickerIds = open.map((s) => s.picker_id)
-  const [names, { data: myBatches }, pingRows] = await Promise.all([
+  const sessionIds = open.map((s) => s.session_id)
+  const { sinceIso: todaySinceIso, untilIso: todayUntilIso } = bangkokDayRange(bangkokDateKey(new Date())!)
+
+  const [names, { data: myBatches }, { data: openStallRows }, todayStallRows] = await Promise.all([
     pickerNames(db, pickerIds),
-    db.from('assignment_batches').select('assignment_batch_id, picker_id').in('picker_id', pickerIds),
-    inChunks<{ session_id: string; lat: number; lng: number; recorded_at: string }>(
-      open.map((s) => s.session_id),
-      (c) => db.from('picker_locations').select('session_id, lat, lng, recorded_at').in('session_id', c).order('recorded_at'),
-    ),
+    db.from('assignment_batches').select('assignment_batch_id, picker_id, zone_code').in('picker_id', pickerIds),
+    db.from('pick_stall_events').select('session_id, started_at').in('session_id', sessionIds).eq('status', 'open'),
+    inChunks<{ picker_id: string }>(pickerIds, (c) => db.from('pick_stall_events').select('picker_id').in('picker_id', c).gte('started_at', todaySinceIso).lt('started_at', todayUntilIso)),
   ])
 
+  const batches = myBatches ?? []
+  const zoneByBatch = new Map(batches.map((b) => [b.assignment_batch_id, b.zone_code as string | null]))
   const batchIdsByPicker = new Map<string, string[]>()
-  for (const b of myBatches ?? []) {
+  for (const b of batches) {
     if (!batchIdsByPicker.has(b.picker_id)) batchIdsByPicker.set(b.picker_id, [])
     batchIdsByPicker.get(b.picker_id)!.push(b.assignment_batch_id)
   }
-  const allBatchIds = [...batchIdsByPicker.values()].flat()
-  const openOrders = allBatchIds.length
-    ? await inChunks<{ assignment_batch_id: string }>(allBatchIds, (c) =>
-        db.from('orders').select('assignment_batch_id').in('assignment_batch_id', c).in('status', ['assigned', 'in_progress', 'correction_in_progress']),
+  const allBatchIds = [...zoneByBatch.keys()]
+  const openOrderRows = allBatchIds.length
+    ? await inChunks<{ assignment_batch_id: string; assigned_time: string | null; consolidation_batch_id: string | null }>(allBatchIds, (c) =>
+        db.from('orders').select('assignment_batch_id, assigned_time, consolidation_batch_id').in('assignment_batch_id', c).in('status', ['assigned', 'in_progress', 'correction_in_progress']),
       )
     : []
+
   const openOrderCountByBatch = new Map<string, number>()
-  for (const o of openOrders) openOrderCountByBatch.set(o.assignment_batch_id, (openOrderCountByBatch.get(o.assignment_batch_id) ?? 0) + 1)
-  const openOrderCountByPicker = new Map<string, number>()
-  for (const [pickerId, batchIds] of batchIdsByPicker) {
-    openOrderCountByPicker.set(pickerId, batchIds.reduce((s, id) => s + (openOrderCountByBatch.get(id) ?? 0), 0))
+  const oldestOwnAssignedByBatch = new Map<string, string>()
+  for (const o of openOrderRows) {
+    openOrderCountByBatch.set(o.assignment_batch_id, (openOrderCountByBatch.get(o.assignment_batch_id) ?? 0) + 1)
+    if (!o.consolidation_batch_id && o.assigned_time) {
+      const cur = oldestOwnAssignedByBatch.get(o.assignment_batch_id)
+      if (!cur || o.assigned_time < cur) oldestOwnAssignedByBatch.set(o.assignment_batch_id, o.assigned_time)
+    }
   }
 
-  const pingsBySession = new Map<string, { lat: number; lng: number; recorded_at: string }[]>()
-  for (const p of pingRows) {
-    if (!pingsBySession.has(p.session_id)) pingsBySession.set(p.session_id, [])
-    pingsBySession.get(p.session_id)!.push(p)
-  }
+  const openStallSinceBySession = new Map((openStallRows ?? []).map((r) => [r.session_id, r.started_at as string]))
+  const stallEventsTodayByPicker = new Map<string, number>()
+  for (const r of todayStallRows) stallEventsTodayByPicker.set(r.picker_id, (stallEventsTodayByPicker.get(r.picker_id) ?? 0) + 1)
 
   const checkins: LiveCheckin[] = open.map((s) => {
-    const pings = pingsBySession.get(s.session_id) ?? []
-    const last = pings[pings.length - 1]
+    const batchIds = batchIdsByPicker.get(s.picker_id) ?? []
+    const openOrders = batchIds.reduce((sum, id) => sum + (openOrderCountByBatch.get(id) ?? 0), 0)
+    const zones = [...new Set(batchIds.filter((id) => (openOrderCountByBatch.get(id) ?? 0) > 0).map((id) => zoneByBatch.get(id)).filter((z): z is string => !!z))].sort()
+    let oldestAssignedTime: string | null = null
+    for (const id of batchIds) {
+      const t = oldestOwnAssignedByBatch.get(id)
+      if (t && (!oldestAssignedTime || t < oldestAssignedTime)) oldestAssignedTime = t
+    }
+    const openStallSince = openStallSinceBySession.get(s.session_id) ?? null
     return {
       session_id: s.session_id,
       picker_id: s.picker_id,
       pickerName: names.get(s.picker_id) ?? s.picker_id,
       started_at: s.started_at,
-      openOrders: openOrderCountByPicker.get(s.picker_id) ?? 0,
-      stalledSince: stalledSince(pings, stall.stallDistanceMeters),
-      lastLat: last?.lat ?? null,
-      lastLng: last?.lng ?? null,
+      openOrders,
+      zones,
+      oldestAssignedTime,
+      hasOpenStallAlert: openStallSince !== null,
+      openStallSince,
+      stallEventsToday: stallEventsTodayByPicker.get(s.picker_id) ?? 0,
     }
   })
   return { checkins }

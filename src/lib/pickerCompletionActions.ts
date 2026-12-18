@@ -134,6 +134,8 @@ export async function submitPickerCompletion(
       : { count: 0 }
     if ((stillOpen ?? 0) === 0) {
       await admin.from('picker_checkin_sessions').update({ ended_at: new Date().toISOString() }).eq('session_id', openSession.session_id).is('ended_at', null)
+      // Nothing left for this session to be stalled on -- don't leave a dangling 'open' alert.
+      await admin.from('pick_stall_events').update({ status: 'resolved', resolved_at: new Date().toISOString() }).eq('session_id', openSession.session_id).eq('status', 'open')
     }
   }
 

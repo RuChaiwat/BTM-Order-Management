@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const warehouseCode = user.warehouse_code ?? 'DC002'
   const data = await getProductivityData(admin, warehouseCode, date)
 
-  const header = ['Picker ID', 'Picker Name', 'Employment Type', 'Orders Completed', 'Pieces Completed', 'Pieces Short', 'Round', 'Avg Idle (min)', 'PCS/HR', 'SLA %', 'Short Pick %']
+  const header = ['Picker ID', 'Picker Name', 'Employment Type', 'Orders Completed', 'Pieces Completed', 'Pieces Short', 'Round', 'Avg Idle (min)', 'PCS/HR', 'SLA %', 'Short Pick %', 'Stall Alerts']
   const sheetRows = data.pickerRows.map((p) => [
     p.user_id,
     p.name,
@@ -33,6 +33,7 @@ export async function GET(request: Request) {
     p.pcsPerHour ?? '',
     p.slaPct ?? '',
     p.shortRate ?? '',
+    p.stallAlertsToday,
   ])
   const buffer = buildXlsxBuffer([{ name: 'Picker Productivity', rows: [header, ...sheetRows] }])
 

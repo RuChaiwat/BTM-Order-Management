@@ -36,6 +36,18 @@ export const RISK_COLOR: Record<'red' | 'yellow' | 'green', string> = {
   green: '#16A34A',
 }
 
+/** Picking order-age: full Warning/Overdue/Critical breakdown with a DISTINCT colour per level
+ * (unlike ALERT_COLOR's collapsed 2-colour version) -- for a Pick tile that needs to read "just
+ * went over" apart from "quite late" at a glance: Live Picking Monitor (src/lib/pickSlaBand.ts).
+ * Operations Dashboard's "Picking and packing" card keeps its own local copy of these same hex
+ * values (not switched to import this one -- out of scope, left as-is). */
+export const PICK_AGE_COLOR: Record<'green' | 'yellow' | 'orange' | 'red', string> = {
+  green: '#16A34A',
+  yellow: '#F59E0B',
+  orange: '#EA580C',
+  red: '#DC2626',
+}
+
 /** Matching priority tiers (P1 highest match confidence -> P4 lowest). */
 export const PRIORITY_COLOR: Record<string, string> = {
   P1: '#16A34A',

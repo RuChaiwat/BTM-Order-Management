@@ -18,6 +18,7 @@ interface PickerRow {
   piecesShort: number
   shortRate: number | null
   slaPct: number | null
+  stallAlertsToday: number
 }
 
 const PAGE_SIZE = 20
@@ -32,7 +33,7 @@ interface LeaderboardRow {
   piecesCompleted: number
 }
 
-type PickerSortKey = 'name' | 'employmentType' | 'pcsPerHour' | 'completed' | 'rounds' | 'avgIdleMinutes' | 'piecesCompleted' | 'slaPct' | 'shortRate'
+type PickerSortKey = 'name' | 'employmentType' | 'pcsPerHour' | 'completed' | 'rounds' | 'avgIdleMinutes' | 'piecesCompleted' | 'slaPct' | 'shortRate' | 'stallAlertsToday'
 
 function sortRows<T, K extends string>(rows: T[], key: K, dir: 'asc' | 'desc', pick: (row: T, key: K) => string | number | null): T[] {
   const copy = [...rows]
@@ -192,15 +193,16 @@ export function ProductivityBoard({
         <table className="table" style={{ tableLayout: 'fixed', width: '100%' }}>
           <colgroup>
             <col style={{ width: '3%' }} />
-            <col style={{ width: '19%' }} />
-            <col style={{ width: '11%' }} />
+            <col style={{ width: '17%' }} />
             <col style={{ width: '9%' }} />
-            <col style={{ width: '10%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '7%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '9%' }} />
             <col style={{ width: '8%' }} />
-            <col style={{ width: '10%' }} />
-            <col style={{ width: '10%' }} />
             <col style={{ width: '9%' }} />
-            <col style={{ width: '11%' }} />
+            <col style={{ width: '8%' }} />
           </colgroup>
           <thead>
             <tr>
@@ -258,6 +260,18 @@ export function ProductivityBoard({
                 sort={pickerSort}
                 onSort={togglePickerSort}
               />
+              <SortHeader
+                label={
+                  <>
+                    STALL
+                    <br />
+                    ALERTS
+                  </>
+                }
+                sortKey="stallAlertsToday"
+                sort={pickerSort}
+                onSort={togglePickerSort}
+              />
             </tr>
           </thead>
           <tbody>
@@ -275,11 +289,12 @@ export function ProductivityBoard({
                 <td>{p.piecesCompleted.toLocaleString()}</td>
                 <td>{p.slaPct !== null ? `${p.slaPct}%` : '—'}</td>
                 <td>{p.shortRate !== null ? `${p.shortRate}%` : '—'}</td>
+                <td style={{ fontWeight: p.stallAlertsToday > 0 ? 700 : 400, color: p.stallAlertsToday > 0 ? '#DC2626' : undefined }}>{p.stallAlertsToday}</td>
               </tr>
             ))}
             {pickerPageRows.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ color: 'var(--color-text-secondary)' }}>
+                <td colSpan={11} style={{ color: 'var(--color-text-secondary)' }}>
                   {pickerRows.length ? 'ไม่พบพนักงานที่ค้นหา' : `ไม่พบ Picker ที่ใช้งานอยู่ใน ${warehouseCode}`}
                 </td>
               </tr>

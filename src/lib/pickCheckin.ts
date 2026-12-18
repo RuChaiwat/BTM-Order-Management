@@ -14,7 +14,9 @@ export interface PickStallSettings {
   stallDistanceMeters: number
 }
 
-/** Configuration > Pick Check-in > the two GPS-stall thresholds Live Picking Monitor bands against. */
+/** Configuration > Pick Check-in > the two GPS-stall thresholds that open/resolve a
+ * pick_stall_events row (migration 0043) -- the Live Picking Monitor's "!" mark and its own filter
+ * chip, independent of the tile's colour band (which is order_sla-age based, see pickSlaBand.ts). */
 export async function getPickStallSettings(db: SupabaseClient): Promise<PickStallSettings> {
   const cfg = await getActiveConfig(db, [PICKING_STALL_ALERT_KEY, PICKING_STALL_DISTANCE_KEY])
   const num = (key: string, fallback: number, max: number) => {

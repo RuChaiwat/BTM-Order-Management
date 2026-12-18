@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { bangkokDateKey, bangkokDayRange } from '../formatDate'
+import { fetchScopedByOrderIds } from './scopedFetch'
 
 const CHUNK = 150
 
@@ -24,10 +25,12 @@ export interface LiveCheckin {
   pickerName: string
   started_at: string
   openOrders: number
-  /** Unique zone_code(s) of batches this picker still has an open order in, comma-joinable for
-   * display. A Consolidation Batch's zone_code is the literal 'MULTI' sentinel (migration 0027) --
-   * shown as-is rather than resolved to the individual zones it actually touches, same treatment
-   * Zone Dashboard gives it for banding purposes. */
+  /** Every zone_code this picker's open orders' OWN LINES actually touch (migration 0034's
+   * get_order_line_zone_pieces_by_order), not just their batch's single declared zone_code -- a
+   * batch's trigger only requires ANY line sit in its zone, not EVERY line, so even an ordinary
+   * (non-consolidation) batch can cover an order whose lines span more than one physical zone, same
+   * as a consolidation batch (zone_code='MULTI') always could. Same fix as Control
+   * Tower/Zone Dashboard (src/lib/queries/controlTower.ts). */
   zones: string[]
   /** ISO timestamp of the OLDEST still-open order assigned to this picker, EXCLUDING Consolidation
    * Batch orders (their cycle time is dominated by Sort, not this picker's own pace -- same
@@ -62,22 +65,21 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
 
   const [names, { data: myBatches }, { data: openStallRows }, todayStallRows] = await Promise.all([
     pickerNames(db, pickerIds),
-    db.from('assignment_batches').select('assignment_batch_id, picker_id, zone_code').in('picker_id', pickerIds),
+    db.from('assignment_batches').select('assignment_batch_id, picker_id').in('picker_id', pickerIds),
     db.from('pick_stall_events').select('session_id, started_at').in('session_id', sessionIds).eq('status', 'open'),
     inChunks<{ picker_id: string }>(pickerIds, (c) => db.from('pick_stall_events').select('picker_id').in('picker_id', c).gte('started_at', todaySinceIso).lt('started_at', todayUntilIso)),
   ])
 
   const batches = myBatches ?? []
-  const zoneByBatch = new Map(batches.map((b) => [b.assignment_batch_id, b.zone_code as string | null]))
   const batchIdsByPicker = new Map<string, string[]>()
   for (const b of batches) {
     if (!batchIdsByPicker.has(b.picker_id)) batchIdsByPicker.set(b.picker_id, [])
     batchIdsByPicker.get(b.picker_id)!.push(b.assignment_batch_id)
   }
-  const allBatchIds = [...zoneByBatch.keys()]
+  const allBatchIds = batches.map((b) => b.assignment_batch_id)
   const openOrderRows = allBatchIds.length
-    ? await inChunks<{ assignment_batch_id: string; assigned_time: string | null; consolidation_batch_id: string | null }>(allBatchIds, (c) =>
-        db.from('orders').select('assignment_batch_id, assigned_time, consolidation_batch_id').in('assignment_batch_id', c).in('status', ['assigned', 'in_progress', 'correction_in_progress']),
+    ? await inChunks<{ order_id: string; assignment_batch_id: string; assigned_time: string | null; consolidation_batch_id: string | null }>(allBatchIds, (c) =>
+        db.from('orders').select('order_id, assignment_batch_id, assigned_time, consolidation_batch_id').in('assignment_batch_id', c).in('status', ['assigned', 'in_progress', 'correction_in_progress']),
       )
     : []
 
@@ -91,6 +93,28 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
     }
   }
 
+  // Real per-(order, zone) touches from order_lines (migration 0034's RPC) -- see the `zones`
+  // field's own doc comment above for why a batch's single zone_code alone isn't enough.
+  const zonePiecesRows = await fetchScopedByOrderIds<{ order_id: string; zone_code: string }>(
+    db,
+    'get_order_line_zone_pieces_by_order',
+    'order_id, zone_code',
+    openOrderRows.map((o) => o.order_id),
+  )
+  const zonesByOrder = new Map<string, Set<string>>()
+  for (const r of zonePiecesRows) {
+    if (!r.zone_code) continue
+    if (!zonesByOrder.has(r.order_id)) zonesByOrder.set(r.order_id, new Set())
+    zonesByOrder.get(r.order_id)!.add(r.zone_code)
+  }
+  const zonesByBatch = new Map<string, Set<string>>()
+  for (const o of openOrderRows) {
+    const orderZones = zonesByOrder.get(o.order_id)
+    if (!orderZones) continue
+    if (!zonesByBatch.has(o.assignment_batch_id)) zonesByBatch.set(o.assignment_batch_id, new Set())
+    for (const z of orderZones) zonesByBatch.get(o.assignment_batch_id)!.add(z)
+  }
+
   const openStallSinceBySession = new Map((openStallRows ?? []).map((r) => [r.session_id, r.started_at as string]))
   const stallEventsTodayByPicker = new Map<string, number>()
   for (const r of todayStallRows) stallEventsTodayByPicker.set(r.picker_id, (stallEventsTodayByPicker.get(r.picker_id) ?? 0) + 1)
@@ -98,7 +122,7 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
   const checkins: LiveCheckin[] = open.map((s) => {
     const batchIds = batchIdsByPicker.get(s.picker_id) ?? []
     const openOrders = batchIds.reduce((sum, id) => sum + (openOrderCountByBatch.get(id) ?? 0), 0)
-    const zones = [...new Set(batchIds.filter((id) => (openOrderCountByBatch.get(id) ?? 0) > 0).map((id) => zoneByBatch.get(id)).filter((z): z is string => !!z))].sort()
+    const zones = [...new Set(batchIds.flatMap((id) => [...(zonesByBatch.get(id) ?? [])]))].sort()
     let oldestAssignedTime: string | null = null
     for (const id of batchIds) {
       const t = oldestOwnAssignedByBatch.get(id)

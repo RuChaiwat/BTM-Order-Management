@@ -25,9 +25,7 @@ interface Session {
 
 const CHECKIN_API = '/api/handheld/pick-checkin'
 const COMPLETION_API = '/api/handheld/picker-completions'
-const LOCATION_API = '/api/handheld/pick-checkin/location'
 const MESSAGES_API = '/api/handheld/pick-checkin/messages'
-const LOCATION_PING_MS = 60_000
 const MESSAGE_POLL_MS = 15_000
 
 function mmss(totalSeconds: number) {
@@ -43,14 +41,15 @@ function mmss(totalSeconds: number) {
  * confirm screen, and no fixed sequence to work through: every open order shows at once and any
  * one of them can be picked to close, same freedom PickCompletionBoard already gave an office user
  * (this is its own, Handheld-only component rather than a third mode bolted onto that shared one,
- * so Check-in/GPS/the minimum-duration gate can't leak into the office-operated /pick-completion
- * page -- same reasoning PackHandheldBoard is its own component, separate from Pack's admin
- * screens).
+ * so Check-in/the minimum-duration gate can't leak into the office-operated /pick-completion page
+ * -- same reasoning PackHandheldBoard is its own component, separate from Pack's admin screens).
  *
- * While checked in: a GPS ping goes up once a minute (no mention of this on screen -- just an
- * "On Process" indicator) for as long as any order stays open; closing the last one ends the
- * session and stops the pings automatically. HANDHELD_BUSY_ATTR is held the whole time so the
- * Handheld idle-return-to-menu feature doesn't kick a picker back to the menu mid-shift.
+ * (GPS-stall detection was tried here and removed -- mobile location accuracy turned out too
+ * coarse, same scale as real in-aisle movement, to tell "stalled" apart from "actively picking
+ * nearby" without false alarms. Live Picking Monitor now colours a tile by order age instead.)
+ * While checked in: just an "On Process" indicator for as long as any order stays open; closing
+ * the last one ends the session. HANDHELD_BUSY_ATTR is held the whole time so the Handheld
+ * idle-return-to-menu feature doesn't kick a picker back to the menu mid-shift.
  */
 export function PickCheckinBoard() {
   const scanInputRef = useRef<HTMLInputElement>(null)
@@ -69,7 +68,6 @@ export function PickCheckinBoard() {
   const [done, setDone] = useState(false)
   const [incomingMessage, setIncomingMessage] = useState<string | null>(null)
 
-  const locationTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const messageTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -91,33 +89,6 @@ export function PickCheckinBoard() {
     if (session && !done) document.documentElement.setAttribute(HANDHELD_BUSY_ATTR, '1')
     else document.documentElement.removeAttribute(HANDHELD_BUSY_ATTR)
     return () => document.documentElement.removeAttribute(HANDHELD_BUSY_ATTR)
-  }, [session, done])
-
-  // One GPS ping right away, then every minute, for as long as this session is open. Silently
-  // does nothing if location is unavailable or denied -- Check-in still works either way, it's
-  // just not plotted on Live Picking Monitor's stall detection.
-  useEffect(() => {
-    if (!session || done) return
-    function ping() {
-      if (!navigator.geolocation || !session) return
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          fetch(LOCATION_API, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: session.session_id, lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-          }).catch(() => undefined)
-        },
-        () => undefined,
-        { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 },
-      )
-    }
-    ping()
-    locationTimer.current = setInterval(ping, LOCATION_PING_MS)
-    return () => {
-      if (locationTimer.current) clearInterval(locationTimer.current)
-      locationTimer.current = null
-    }
   }, [session, done])
 
   // Poll for a short message from a Supervisor watching Live Picking Monitor -- delivered this

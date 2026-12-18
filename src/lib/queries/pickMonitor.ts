@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { bangkokDateKey, bangkokDayRange } from '../formatDate'
 import { fetchScopedByOrderIds } from './scopedFetch'
 
 const CHUNK = 150
@@ -39,35 +38,24 @@ export interface LiveCheckin {
    * shown. Null if every open order of theirs is a Consolidation Batch order (or, defensively, has
    * no assigned_time) -- nothing of their own to age. */
   oldestAssignedTime: string | null
-  /** true while this picker has an unresolved GPS-stall alert (picking.stall_alert_minutes,
-   * pick_stall_events) -- independent of the tile's colour band. */
-  hasOpenStallAlert: boolean
-  /** absolute timestamp the current open stall alert began, for ticking "หยุดนิ่งมาแล้ว..." live in
-   * the detail modal; null when hasOpenStallAlert is false. */
-  openStallSince: string | null
-  /** how many stall-alert events (open + resolved) this picker has had today (Bangkok calendar
-   * day) -- survives the alert resolving, unlike hasOpenStallAlert. */
-  stallEventsToday: number
 }
 
 /** Live Picking Monitor's data: every open Check-in session for this warehouse, each picker's
- * still-open order count and zone(s), their oldest order's age (drives the tile's colour band),
- * and their GPS-stall alert state (separate signal -- see pick_stall_events, migration 0043).
- * Mirrors getLiveMonitorData's shape (src/lib/queries/packing.ts). */
+ * still-open order count, zone(s), and their oldest order's age (drives the tile's colour band).
+ * Mirrors getLiveMonitorData's shape (src/lib/queries/packing.ts). GPS-stall detection
+ * (pick_stall_events) was removed -- mobile location accuracy (~15-30m) turned out to be the same
+ * scale as real in-aisle movement between pick locations (~2-20m apart), so it couldn't reliably
+ * tell "stalled" apart from "actively picking nearby" and produced false alarms. */
 export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCode: string): Promise<{ checkins: LiveCheckin[] }> {
   const { data: sessions } = await db.from('picker_checkin_sessions').select('session_id, picker_id, started_at').eq('warehouse_code', warehouseCode).is('ended_at', null).order('started_at')
   const open = sessions ?? []
   if (open.length === 0) return { checkins: [] }
 
   const pickerIds = open.map((s) => s.picker_id)
-  const sessionIds = open.map((s) => s.session_id)
-  const { sinceIso: todaySinceIso, untilIso: todayUntilIso } = bangkokDayRange(bangkokDateKey(new Date())!)
 
-  const [names, { data: myBatches }, { data: openStallRows }, todayStallRows] = await Promise.all([
+  const [names, { data: myBatches }] = await Promise.all([
     pickerNames(db, pickerIds),
     db.from('assignment_batches').select('assignment_batch_id, picker_id').in('picker_id', pickerIds),
-    db.from('pick_stall_events').select('session_id, started_at').in('session_id', sessionIds).eq('status', 'open'),
-    inChunks<{ picker_id: string }>(pickerIds, (c) => db.from('pick_stall_events').select('picker_id').in('picker_id', c).gte('started_at', todaySinceIso).lt('started_at', todayUntilIso)),
   ])
 
   const batches = myBatches ?? []
@@ -115,10 +103,6 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
     for (const z of orderZones) zonesByBatch.get(o.assignment_batch_id)!.add(z)
   }
 
-  const openStallSinceBySession = new Map((openStallRows ?? []).map((r) => [r.session_id, r.started_at as string]))
-  const stallEventsTodayByPicker = new Map<string, number>()
-  for (const r of todayStallRows) stallEventsTodayByPicker.set(r.picker_id, (stallEventsTodayByPicker.get(r.picker_id) ?? 0) + 1)
-
   const checkins: LiveCheckin[] = open.map((s) => {
     const batchIds = batchIdsByPicker.get(s.picker_id) ?? []
     const openOrders = batchIds.reduce((sum, id) => sum + (openOrderCountByBatch.get(id) ?? 0), 0)
@@ -128,7 +112,6 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
       const t = oldestOwnAssignedByBatch.get(id)
       if (t && (!oldestAssignedTime || t < oldestAssignedTime)) oldestAssignedTime = t
     }
-    const openStallSince = openStallSinceBySession.get(s.session_id) ?? null
     return {
       session_id: s.session_id,
       picker_id: s.picker_id,
@@ -137,9 +120,6 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
       openOrders,
       zones,
       oldestAssignedTime,
-      hasOpenStallAlert: openStallSince !== null,
-      openStallSince,
-      stallEventsToday: stallEventsTodayByPicker.get(s.picker_id) ?? 0,
     }
   })
   return { checkins }

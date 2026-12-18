@@ -17,56 +17,21 @@ function mmss(totalSeconds: number) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** Corner mark on a tile whose picker has an unresolved GPS-stall alert open (pick_stall_events) --
- * same visual as Live Packing Monitor's open-issue mark. Independent of the tile's colour band. */
-function AlertMark() {
-  return (
-    <span
-      title="หยุดนิ่งนานเกินเกณฑ์ที่ตั้งไว้ (ยังไม่กลับมาเคลื่อนไหว)"
-      style={{ position: 'absolute', top: 10, right: 4, width: 20, height: 20, borderRadius: '50%', background: '#DC2626', color: '#fff', fontSize: 12, fontWeight: 700, lineHeight: '20px', textAlign: 'center', boxShadow: '0 0 0 2px #fff' }}
-    >
-      !
-    </span>
-  )
-}
-
-/** Small badge counting today's stall-alert events (open + already-resolved) -- survives the "!"
- * above clearing once the picker moves again. */
-function StallCountBadge({ n }: { n: number }) {
-  return (
-    <span
-      title={`หยุดนิ่งเกินเกณฑ์วันนี้ ${n.toLocaleString()} ครั้ง`}
-      style={{ position: 'absolute', bottom: 4, right: 4, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 999, background: '#6B7280', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '16px', textAlign: 'center' }}
-    >
-      {n}
-    </span>
-  )
-}
-
-type Filter = 'all' | PickAgeBand | 'stall'
+type Filter = 'all' | PickAgeBand
 
 /**
  * Live Picking Monitor: every checked-in Picker as one tile, coloured by how long their OLDEST
  * still-open order has waited since being assigned (Configuration > Picking SLA & Alerts,
  * order_sla.*) -- green/yellow/orange/red, the exact same thresholds Orders/Backlog/Operations
  * Dashboard already age an order by, so a Pick tile reads consistently with every other page
- * instead of inventing its own scale. GPS-stall detection (picking.stall_alert_minutes, a picker
- * not moving) is a SEPARATE signal, not the tile's colour: a persisted open/resolved event
- * (pick_stall_events) drives the "!" mark, its own filter chip, and a per-day count badge that
- * survives the alert resolving. Clicking a tile opens its detail + a short message sent to that
- * Picker's own Handheld, delivered by its own poll (not instant) -- see /api/pick-checkin/messages.
+ * instead of inventing its own scale. (GPS-stall detection off a picker's location was tried and
+ * removed -- mobile location accuracy, ~15-30m, turned out to be the same scale as real in-aisle
+ * movement between pick locations ~2-20m apart, so it couldn't reliably tell "stalled" apart from
+ * "actively picking nearby" and produced false alarms.) Clicking a tile opens its detail + a short
+ * message sent to that Picker's own Handheld, delivered by its own poll (not instant) -- see
+ * /api/pick-checkin/messages.
  */
-export function LivePickMonitor({
-  checkins,
-  stallAlertMinutes,
-  ageThresholds,
-  canMessage,
-}: {
-  checkins: LiveCheckin[]
-  stallAlertMinutes: number
-  ageThresholds: PickAgeThresholds
-  canMessage: boolean
-}) {
+export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { checkins: LiveCheckin[]; ageThresholds: PickAgeThresholds; canMessage: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<LiveCheckin | null>(null)
@@ -87,16 +52,11 @@ export function LivePickMonitor({
     if (c.oldestAssignedTime === null) return null
     return Math.max(0, (now - new Date(c.oldestAssignedTime).getTime()) / 60_000)
   }
-  function stallMinutes(c: LiveCheckin): number | null {
-    if (c.openStallSince === null) return null
-    return Math.max(0, (now - new Date(c.openStallSince).getTime()) / 60_000)
-  }
   const bandOf = (c: LiveCheckin): PickAgeBand => pickAgeBand(orderAgeMinutes(c), ageThresholds)
 
   const sorted = useMemo(() => [...checkins].sort((a, b) => a.pickerName.localeCompare(b.pickerName, undefined, { numeric: true })), [checkins])
   const counts = { green: 0, yellow: 0, orange: 0, red: 0 }
   for (const c of sorted) counts[bandOf(c)]++
-  const stallCount = sorted.filter((c) => c.hasOpenStallAlert).length
 
   async function sendMessage() {
     if (!selected || !message.trim()) return
@@ -115,13 +75,12 @@ export function LivePickMonitor({
     }
   }
 
-  const chips: { key: Filter; color?: string; markIcon?: boolean; text: string; n: number }[] = [
-    { key: 'all', text: 'ทั้งหมด', n: sorted.length },
+  const chips: { key: Filter; color: string; text: string; n: number }[] = [
+    { key: 'all', color: '', text: 'ทั้งหมด', n: sorted.length },
     { key: 'green', color: PICK_AGE_COLOR.green, text: `< ${ageThresholds.warningMinutes} นาที`, n: counts.green },
     { key: 'yellow', color: PICK_AGE_COLOR.yellow, text: `${ageThresholds.warningMinutes}-${ageThresholds.overdueMinutes - 1} นาที`, n: counts.yellow },
     { key: 'orange', color: PICK_AGE_COLOR.orange, text: `${ageThresholds.overdueMinutes}-${ageThresholds.criticalMinutes - 1} นาที`, n: counts.orange },
     { key: 'red', color: PICK_AGE_COLOR.red, text: `≥ ${ageThresholds.criticalMinutes} นาที`, n: counts.red },
-    { key: 'stall', markIcon: true, text: `หยุดนิ่งเกิน ${stallAlertMinutes} นาที`, n: stallCount },
   ]
 
   return (
@@ -153,7 +112,6 @@ export function LivePickMonitor({
               }}
             >
               {c.color && <span style={{ width: 9, height: 9, borderRadius: '50%', background: c.color }} />}
-              {c.markIcon && <span style={{ width: 15, height: 15, borderRadius: '50%', background: '#DC2626', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '15px', textAlign: 'center' }}>!</span>}
               {c.text} <b>{c.n.toLocaleString()}</b>
             </button>
           ))}
@@ -162,7 +120,7 @@ export function LivePickMonitor({
         <div style={{ display: 'grid', gridTemplateColumns: `repeat(${PER_ROW}, minmax(0, 1fr))`, gap: 6 }}>
           {sorted.map((c) => {
             const band = bandOf(c)
-            const dim = filter !== 'all' && (filter === 'stall' ? !c.hasOpenStallAlert : band !== filter)
+            const dim = filter !== 'all' && band !== filter
             const color = PICK_AGE_COLOR[band]
             const ageMinutes = orderAgeMinutes(c)
             return (
@@ -179,12 +137,10 @@ export function LivePickMonitor({
                 style={{ display: 'flex', flexDirection: 'column', position: 'relative', opacity: dim ? 0.25 : 1, minHeight: 92, borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-surface, #fff)', padding: 0, overflow: 'hidden', cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', color: 'inherit' }}
               >
                 <div style={{ background: color, height: 8 }} />
-                {c.hasOpenStallAlert && <AlertMark />}
                 <div style={{ fontWeight: 700, fontSize: 13, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', padding: '0 4px' }}>{c.pickerName}</div>
                 <div style={{ fontSize: 10.5, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', padding: '0 4px' }}>{c.zones.length ? c.zones.join(', ') : '—'}</div>
                 <div style={{ fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: band === 'green' ? undefined : color }}>{ageMinutes === null ? '—' : mmss(ageMinutes * 60)}</div>
                 <div style={{ fontSize: 10.5, color: 'var(--color-text-secondary)', padding: '0 4px 4px' }}>{c.openOrders} order ค้าง</div>
-                {c.stallEventsToday > 0 && <StallCountBadge n={c.stallEventsToday} />}
               </button>
             )
           })}
@@ -204,12 +160,6 @@ export function LivePickMonitor({
             <span>{selected.openOrders}</span>
             <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างนานสุด</span>
             <span style={{ fontWeight: 700, color: bandOf(selected) === 'green' ? undefined : PICK_AGE_COLOR[bandOf(selected)] }}>{orderAgeMinutes(selected) === null ? 'ไม่มี (เป็น Order Consolidate ทั้งหมด)' : mmss(orderAgeMinutes(selected)! * 60)}</span>
-            <span style={{ color: 'var(--color-text-secondary)' }}>สถานะหยุดนิ่ง (GPS)</span>
-            <span style={{ fontWeight: selected.hasOpenStallAlert ? 700 : 400, color: selected.hasOpenStallAlert ? '#DC2626' : undefined }}>
-              {selected.hasOpenStallAlert ? `หยุดนิ่งมาแล้ว ${mmss(stallMinutes(selected)! * 60)}` : 'ปกติ'}
-            </span>
-            <span style={{ color: 'var(--color-text-secondary)' }}>หยุดนิ่งเกินเกณฑ์วันนี้</span>
-            <span>{selected.stallEventsToday.toLocaleString()} ครั้ง</span>
           </div>
           {canMessage && (
             <div style={{ padding: '12px 24px 0' }}>

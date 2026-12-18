@@ -75,16 +75,6 @@ export const CONFIG_CATEGORIES: ConfigCategoryMeta[] = [
 export const PICKING_MIN_DURATION_KEY = 'picking.min_duration_minutes'
 export const PICKING_MIN_DURATION_DEFAULT = 5
 
-/** Pick Check-in: a checked-in picker whose location hasn't moved more than
- * picking.stall_distance_meters within this many minutes is flagged "stalled" on Live Picking
- * Monitor. */
-export const PICKING_STALL_ALERT_KEY = 'picking.stall_alert_minutes'
-export const PICKING_STALL_ALERT_DEFAULT = 10
-/** Pick Check-in: minimum movement (meters) for a picker to count as "moved" rather than stalled
- * -- needs to be more than typical GPS jitter so standing still doesn't false-positive. */
-export const PICKING_STALL_DISTANCE_KEY = 'picking.stall_distance_meters'
-export const PICKING_STALL_DISTANCE_DEFAULT = 15
-
 /** Handheld: minutes without a tap or scan before a Pick/Pack screen goes back to the Handheld
  * menu (0 = never). Not while a pack timer is running. */
 export const HANDHELD_IDLE_KEY = 'handheld.idle_return_minutes'
@@ -569,32 +559,6 @@ export const CONFIG_FIELDS: ConfigFieldMeta[] = [
     min: 0,
     max: 120,
     defaultValue: String(PICKING_MIN_DURATION_DEFAULT),
-  },
-  {
-    key: PICKING_STALL_ALERT_KEY,
-    category: 'picking_checkin',
-    labelEn: 'Flag as stalled after',
-    labelTh: 'แจ้งเตือนเมื่อหยุดนิ่งนาน',
-    descriptionEn: 'A checked-in Picker whose location hasn\'t moved for this long is flagged on Live Picking Monitor, so a Supervisor can check whether they\'ve run into a problem.',
-    descriptionTh: 'Picker ที่ Check-in อยู่ และตำแหน่งไม่ขยับนานเกินเวลานี้ จะถูกตั้งค่าสถานะแจ้งเตือนในหน้า Live Picking Monitor เพื่อให้ Supervisor ตรวจสอบว่าติดปัญหาหรือไม่',
-    kind: 'integer',
-    unit: 'นาที',
-    min: 1,
-    max: 120,
-    defaultValue: String(PICKING_STALL_ALERT_DEFAULT),
-  },
-  {
-    key: PICKING_STALL_DISTANCE_KEY,
-    category: 'picking_checkin',
-    labelEn: 'Minimum movement to count as "moved"',
-    labelTh: 'ระยะขยับขั้นต่ำที่นับว่า "เคลื่อนไหว"',
-    descriptionEn: 'Movement under this distance doesn\'t count -- needs to be more than normal GPS drift so standing still isn\'t flagged by accident.',
-    descriptionTh: 'ระยะที่ขยับน้อยกว่าค่านี้จะไม่นับว่าเคลื่อนไหว — ต้องมากกว่าความคลาดเคลื่อนปกติของ GPS เพื่อไม่ให้ยืนอยู่กับที่ถูกแจ้งเตือนผิดพลาด',
-    kind: 'integer',
-    unit: 'เมตร',
-    min: 1,
-    max: 200,
-    defaultValue: String(PICKING_STALL_DISTANCE_DEFAULT),
   },
   {
     key: 'auto_refresh.live_picking_monitor_minutes',

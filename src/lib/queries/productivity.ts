@@ -28,7 +28,7 @@ const LEADERBOARD_SIZE = 10
  * is never a false exclusion of an order that's actually a plain direct assignment.) */
 export async function getProductivityData(db: SupabaseClient, warehouseCode: string, date: string) {
   const { sinceIso, untilIso } = bangkokDayRange(date)
-  const [completions, pickers, employmentTypeRows, cfg, roundBatches, stallEventRows] = await Promise.all([
+  const [completions, pickers, employmentTypeRows, cfg, roundBatches] = await Promise.all([
     // Only this day's completions (migration 0041) -- not every order the warehouse still keeps.
     fetchCompletionsInRange(db, warehouseCode, sinceIso, untilIso),
     db.from('pickers').select('picker_id, name_en, name_th, employment_type').eq('warehouse_code', warehouseCode).eq('active', true).then(unwrap),
@@ -40,19 +40,12 @@ export async function getProductivityData(db: SupabaseClient, warehouseCode: str
     // the assignment, i.e. assigned_time is set) -- independent of whether they've completed any
     // of it yet, unlike the completedRows-driven stats below.
     db.from('assignment_batches').select('picker_id').eq('warehouse_code', warehouseCode).not('picker_id', 'is', null).gte('assigned_time', sinceIso).lt('assigned_time', untilIso).then(unwrap),
-    // Live Picking Monitor's GPS-stall alerts (migration 0043) for this same day -- open + already
-    // resolved both count, same "how many times today" figure the monitor's own tile badge shows.
-    db.from('pick_stall_events').select('picker_id').eq('warehouse_code', warehouseCode).gte('started_at', sinceIso).lt('started_at', untilIso).then(unwrap),
   ])
   const targetPcsPerHour = Number(cfg.value('picker_productivity.target_pcs_per_hour') ?? 4500)
   const employmentTypeLabel = new Map(employmentTypeRows.map((t) => [t.type_code, t.label_en]))
   const roundsByPicker = new Map<string, number>()
   for (const b of roundBatches) {
     roundsByPicker.set(b.picker_id as string, (roundsByPicker.get(b.picker_id as string) ?? 0) + 1)
-  }
-  const stallEventsByPicker = new Map<string, number>()
-  for (const e of stallEventRows) {
-    stallEventsByPicker.set(e.picker_id as string, (stallEventsByPicker.get(e.picker_id as string) ?? 0) + 1)
   }
   // Each row carries both the completion and its order's fields.
   const completedRows = completions.filter((c) => !c.consolidation_batch_id).map((c) => ({ order: c, completion: c }))
@@ -131,7 +124,6 @@ export async function getProductivityData(db: SupabaseClient, warehouseCode: str
       rounds: roundsByPicker.get(p.picker_id) ?? 0,
       pcsPerHour: rate && rate.minutes > 0 ? Math.round((rate.pieces / rate.minutes) * 60) : null,
       avgIdleMinutes: idleMinutes !== undefined ? Math.round(idleMinutes) : null,
-      stallAlertsToday: stallEventsByPicker.get(p.picker_id) ?? 0,
       completed: e?.completed ?? 0,
       piecesCompleted: e?.piecesCompleted ?? 0,
       piecesShort: e?.piecesShort ?? 0,

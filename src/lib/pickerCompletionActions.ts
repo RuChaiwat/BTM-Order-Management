@@ -124,8 +124,8 @@ export async function submitPickerCompletion(
   }
 
   // This order may have just been this picker's last open one -- if they have an open Check-in
-  // session, and nothing else of theirs is still open, end it (stops the Handheld's location
-  // pings and the Live Picking Monitor tile for them).
+  // session, and nothing else of theirs is still open, end it (stops the Live Picking Monitor tile
+  // for them).
   if (openSession) {
     const { data: myBatches } = await admin.from('assignment_batches').select('assignment_batch_id').eq('picker_id', pickerId)
     const batchIds = (myBatches ?? []).map((b) => b.assignment_batch_id)
@@ -134,8 +134,6 @@ export async function submitPickerCompletion(
       : { count: 0 }
     if ((stillOpen ?? 0) === 0) {
       await admin.from('picker_checkin_sessions').update({ ended_at: new Date().toISOString() }).eq('session_id', openSession.session_id).is('ended_at', null)
-      // Nothing left for this session to be stalled on -- don't leave a dangling 'open' alert.
-      await admin.from('pick_stall_events').update({ status: 'resolved', resolved_at: new Date().toISOString() }).eq('session_id', openSession.session_id).eq('status', 'open')
     }
   }
 

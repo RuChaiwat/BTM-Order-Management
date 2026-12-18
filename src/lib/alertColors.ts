@@ -48,6 +48,16 @@ export const PICK_AGE_COLOR: Record<'green' | 'yellow' | 'orange' | 'red', strin
   red: '#DC2626',
 }
 
+/** Darker, legible-on-white label/value text companions to PICK_AGE_COLOR -- same role as
+ * ALERT_LABEL_COLOR but kept genuinely distinct per level (not collapsed), for anywhere a Picking
+ * KPI/badge needs to read "overdue" apart from "warning" instead of looking identical (Control
+ * Tower's Warning/Overdue/Critical cards and Top Overdue Picks badge). */
+export const PICK_AGE_LABEL_COLOR: Record<'yellow' | 'orange' | 'red', string> = {
+  yellow: '#B45309',
+  orange: '#9A3412',
+  red: '#DC2626',
+}
+
 /** Matching priority tiers (P1 highest match confidence -> P4 lowest). */
 export const PRIORITY_COLOR: Record<string, string> = {
   P1: '#16A34A',

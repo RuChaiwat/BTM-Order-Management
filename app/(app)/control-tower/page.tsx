@@ -5,7 +5,7 @@ import { KpiCard } from '@/components/KpiCard'
 import { getSessionUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getControlTowerData } from '@/lib/queries/controlTower'
-import { ALERT_COLOR, ALERT_LABEL_COLOR, ALERT_BADGE_TONE } from '@/lib/alertColors'
+import { ALERT_COLOR, ALERT_BADGE_TONE, PICK_AGE_COLOR, PICK_AGE_LABEL_COLOR } from '@/lib/alertColors'
 import { requireMenuAccess } from '@/lib/pageAccess'
 import { getRefreshIntervalMs } from '@/lib/queries/config'
 import { AUTO_REFRESH_KEYS } from '@/lib/configCatalog'
@@ -101,9 +101,9 @@ export default async function ControlTowerPage() {
             labelTh="Order ใกล้เกินกำหนด · Warning (ชิ้น)"
             value={data.secondaryKpis.warningPieces.toLocaleString()}
             sub={`${data.secondaryKpis.warningOrders.toLocaleString()} order`}
-            accentColor="#F59E0B"
-            labelColor="#B45309"
-            valueColor="#B45309"
+            accentColor={PICK_AGE_COLOR.yellow}
+            labelColor={PICK_AGE_LABEL_COLOR.yellow}
+            valueColor={PICK_AGE_LABEL_COLOR.yellow}
             compact
             style={{ padding: 14, textAlign: 'center' }}
           />
@@ -112,9 +112,9 @@ export default async function ControlTowerPage() {
             labelTh="Order เกินกำหนด · Overdue (ชิ้น)"
             value={data.secondaryKpis.overduePieces.toLocaleString()}
             sub={`${data.secondaryKpis.overdueOrders.toLocaleString()} order`}
-            accentColor={ALERT_COLOR.overdue}
-            labelColor={ALERT_LABEL_COLOR.overdue}
-            valueColor={ALERT_LABEL_COLOR.overdue}
+            accentColor={PICK_AGE_COLOR.orange}
+            labelColor={PICK_AGE_LABEL_COLOR.orange}
+            valueColor={PICK_AGE_LABEL_COLOR.orange}
             compact
             style={{ padding: 14, textAlign: 'center' }}
           />
@@ -123,8 +123,8 @@ export default async function ControlTowerPage() {
             labelTh="Order วิกฤต · Critical (ชิ้น)"
             value={data.secondaryKpis.criticalPieces.toLocaleString()}
             sub={`${data.secondaryKpis.criticalOrders.toLocaleString()} order`}
-            accentColor="#DC2626"
-            valueColor="#DC2626"
+            accentColor={PICK_AGE_COLOR.red}
+            valueColor={PICK_AGE_COLOR.red}
             compact
             style={{ padding: 14, textAlign: 'center' }}
           />
@@ -239,7 +239,7 @@ export default async function ControlTowerPage() {
                     <td style={{ overflowWrap: 'break-word' }}>{o.zones.join(', ') || '—'}</td>
                     <td>{Math.round(o.alert?.elapsed_minutes ?? 0)} นาที</td>
                     <td>
-                      <span className={`badge badge-${o.alert?.time_alert === 'critical' ? 'danger' : 'warning'}`}>{o.alert?.time_alert ? ALERT_TH[o.alert.time_alert as 'warning' | 'overdue' | 'critical'] ?? o.alert.time_alert : ''}</span>
+                      <span className={`badge badge-${o.alert?.time_alert === 'critical' ? 'danger' : o.alert?.time_alert === 'overdue' ? 'orange' : 'warning'}`}>{o.alert?.time_alert ? ALERT_TH[o.alert.time_alert as 'warning' | 'overdue' | 'critical'] ?? o.alert.time_alert : ''}</span>
                     </td>
                   </tr>
                 ))}

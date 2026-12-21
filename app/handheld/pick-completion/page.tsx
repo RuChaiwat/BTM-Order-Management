@@ -3,8 +3,9 @@ import { HandheldNav } from '@/components/handheld/HandheldNav'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getHandheldIdleMinutes } from '@/lib/handheld'
 import { getSlaThresholds } from '@/lib/orderAlerts'
+import { getPickMinDurationMinutes } from '@/lib/pickCheckin'
 
-// Reads Configuration > Handheld / Picking SLA & Alerts on every load.
+// Reads Configuration > Handheld / Picking SLA & Alerts / Pick Check-in on every load.
 export const dynamic = 'force-dynamic'
 import { PickCheckinBoard } from '@/components/pickCompletion/PickCheckinBoard'
 
@@ -27,14 +28,17 @@ import { PickCheckinBoard } from '@/components/pickCompletion/PickCheckinBoard'
  */
 export default async function HandheldPickCompletionPage() {
   const admin = createAdminClient()
-  const [idleMinutes, sla] = await Promise.all([getHandheldIdleMinutes(admin), getSlaThresholds(admin)])
+  const [idleMinutes, sla, minDurationMinutes] = await Promise.all([getHandheldIdleMinutes(admin), getSlaThresholds(admin), getPickMinDurationMinutes(admin)])
   return (
     <div className="app-shell">
       <div className="app-main">
         <TopBar title="Pick Completion" subtitle="ปิดงานหยิบของฉัน">
           <HandheldNav idleMinutes={idleMinutes} />
         </TopBar>
-        <PickCheckinBoard ageThresholds={{ warningMinutes: sla.pickWarningMinutes, overdueMinutes: sla.pickOverdueMinutes, criticalMinutes: sla.pickCriticalMinutes }} />
+        <PickCheckinBoard
+          ageThresholds={{ warningMinutes: sla.pickWarningMinutes, overdueMinutes: sla.pickOverdueMinutes, criticalMinutes: sla.pickCriticalMinutes }}
+          minDurationMinutes={minDurationMinutes}
+        />
       </div>
     </div>
   )

@@ -8,6 +8,7 @@ export interface PickerActiveOrder {
   planned_pieces: number
   status: string
   assigned_time: string | null
+  consolidation_batch_id: string | null
 }
 
 /** Orders currently assigned to one picker, for the office-operated Pick Completion screen.
@@ -22,7 +23,7 @@ export async function getPickerActiveOrders(db: SupabaseClient, warehouseCode: s
 
   const ordersRes = await db
     .from('orders')
-    .select('order_id, order_no, store_code, planned_pieces, status, assigned_time')
+    .select('order_id, order_no, store_code, planned_pieces, status, assigned_time, consolidation_batch_id')
     .in('assignment_batch_id', batchIds)
     .in('status', ['assigned', 'in_progress', 'correction_in_progress'])
     .order('assigned_time')

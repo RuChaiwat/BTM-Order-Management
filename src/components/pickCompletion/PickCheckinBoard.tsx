@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, ModalFooter } from '../Modal'
 import { Spinner } from '../Spinner'
 import { HANDHELD_BUSY_ATTR } from '../handheld/HandheldNav'
@@ -19,6 +19,7 @@ interface PickerOrder {
   planned_pieces: number
   status: string
   assigned_time: string | null
+  consolidation_batch_id: string | null
 }
 interface ScannedOrder {
   order_id: string
@@ -42,21 +43,22 @@ function mmss(totalSeconds: number) {
 }
 
 /**
- * Pick Check-in: Scan employee code ("ตกลง") -> Scan an Order number one at a time (same shape as
- * Pack Handheld's own scan-order step) -> a running colour timer for that order, off its OWN
- * assigned_time (order_sla.*, same thresholds/colours Live Picking Monitor's tile already uses --
- * NOT a fresh per-scan clock: real elapsed time since Admin assigned it, so this stays consistent
- * with the minimum-duration gate and with Live Picking Monitor regardless of which order a picker
- * happens to be looking at) -> Completed / Completed with Short -> back to the order-scan field,
- * remaining-order count down, until none are left. This is its own, Handheld-only component rather
- * than a third mode bolted onto PickCompletionBoard, so the minimum-duration gate can't leak into
- * the office-operated /pick-completion page -- same reasoning PackHandheldBoard is its own
- * component, separate from Pack's admin screens. No tracked session of any kind (removed along
- * with GPS-stall detection) -- Live Picking Monitor reads directly off which pickers currently have
- * an open order. HANDHELD_BUSY_ATTR is held for as long as the round is open, so the Handheld
+ * Pick Check-in: Scan employee code ("ตกลง") -> the picker's overall status shows right away (top
+ * colour band + a running age timer, off the OLDEST of their currently open orders' own
+ * assigned_time -- order_sla.*, the exact same thresholds/colours Live Picking Monitor's tile
+ * already uses, excluding Consolidation Batch orders the same way that tile does -- so what a
+ * picker sees on their own screen never disagrees with what a Supervisor sees on the monitor) ->
+ * Scan an Order number one at a time (same shape as Pack Handheld's own scan-order step) -> that
+ * order's own detail + Completed / Completed with Short -> back to the order-scan field, remaining
+ * count down, until none are left. This is its own, Handheld-only component rather than a third
+ * mode bolted onto PickCompletionBoard, so the minimum-duration gate can't leak into the
+ * office-operated /pick-completion page -- same reasoning PackHandheldBoard is its own component,
+ * separate from Pack's admin screens. No tracked session of any kind (removed along with GPS-stall
+ * detection) -- Live Picking Monitor reads directly off which pickers currently have an open
+ * order. HANDHELD_BUSY_ATTR is held for as long as the round is open, so the Handheld
  * idle-return-to-menu feature doesn't kick a picker back to the menu mid-round.
  */
-export function PickCheckinBoard({ ageThresholds }: { ageThresholds: PickAgeThresholds }) {
+export function PickCheckinBoard({ ageThresholds, minDurationMinutes }: { ageThresholds: PickAgeThresholds; minDurationMinutes: number }) {
   const scanInputRef = useRef<HTMLInputElement>(null)
   const orderInputRef = useRef<HTMLInputElement>(null)
   const [scanValue, setScanValue] = useState('')
@@ -201,7 +203,17 @@ export function PickCheckinBoard({ ageThresholds }: { ageThresholds: PickAgeThre
   }
 
   const displayName = picker ? picker.name_th || picker.name_en : ''
-  const ageMinutes = selectedOrder?.assigned_time ? Math.max(0, (now - new Date(selectedOrder.assigned_time).getTime()) / 60_000) : null
+  // Oldest currently-open order's own assigned_time, excluding Consolidation Batch orders -- same
+  // exclusion, same figure Live Picking Monitor's tile ages a picker by (src/lib/queries/pickMonitor.ts).
+  const oldestAssignedTime = useMemo(() => {
+    let oldest: string | null = null
+    for (const o of orders) {
+      if (o.consolidation_batch_id || !o.assigned_time) continue
+      if (!oldest || o.assigned_time < oldest) oldest = o.assigned_time
+    }
+    return oldest
+  }, [orders])
+  const ageMinutes = oldestAssignedTime ? Math.max(0, (now - new Date(oldestAssignedTime).getTime()) / 60_000) : null
   const band = pickAgeBand(ageMinutes, ageThresholds)
   const bandColor = PICK_AGE_COLOR[band]
 
@@ -249,74 +261,77 @@ export function PickCheckinBoard({ ageThresholds }: { ageThresholds: PickAgeThre
   }
 
   return (
-    <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div className="page-body" style={{ gap: 12, flex: 1, minHeight: 0 }}>
-        <div className="card" style={{ flex: 'none' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>
-              {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
-            </div>
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>เหลือ {orders.length} order</span>
+    <div className="page-body" style={{ gap: 12 }}>
+      {/* Box 1: picker + remaining order count, top-banded by the same colour as the timer below. */}
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div style={{ background: bandColor, height: 8 }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 16px' }}>
+          <div style={{ fontSize: 17, fontWeight: 700 }}>
+            {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
           </div>
+          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>เหลือ {orders.length} order</span>
         </div>
+      </div>
 
-        {incomingMessage && (
-          <div className="card" style={{ flex: 'none', background: 'var(--color-info-bg)', borderColor: 'var(--color-info)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <div style={{ flex: 1, fontSize: 13.5 }}>
-              <div style={{ fontWeight: 700, marginBottom: 2 }}>ข้อความจาก Supervisor</div>
-              {incomingMessage}
-            </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => setIncomingMessage(null)}>
-              ปิด
+      {incomingMessage && (
+        <div className="card" style={{ background: 'var(--color-info-bg)', borderColor: 'var(--color-info)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, fontSize: 13.5 }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>ข้อความจาก Supervisor</div>
+            {incomingMessage}
+          </div>
+          <button className="btn btn-secondary btn-sm" onClick={() => setIncomingMessage(null)}>
+            ปิด
+          </button>
+        </div>
+      )}
+
+      {submitError && (
+        <div className="card" style={{ padding: '10px 14px', color: 'var(--color-danger)', fontSize: 12.5 }}>
+          {submitError}
+        </div>
+      )}
+
+      {/* Box 2: age timer only, not tied to whichever order is currently scanned. */}
+      <div className="card" style={{ textAlign: 'center' }}>
+        <div style={{ fontSize: 44, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: band === 'green' ? 'var(--color-text)' : bandColor }}>{ageMinutes === null ? '—' : mmss(ageMinutes * 60)}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>ต้องผ่านอย่างน้อย {minDurationMinutes} นาทีนับจากเวลาที่มอบหมายงาน จึงจะปิด Order ได้</div>
+      </div>
+
+      {!selectedOrder && (
+        <div className="card">
+          <div className="card-title">Scan Order</div>
+          <div className="card-subtitle" style={{ marginBottom: 12 }}>
+            สแกนเลข order ที่จะปิดงาน
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              ref={orderInputRef}
+              className="control"
+              placeholder="Scan หรือพิมพ์เลข order…"
+              value={orderScanValue}
+              onChange={(e) => setOrderScanValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && scanOrder()}
+              style={{ flex: '1 1 240px', maxWidth: 320, fontSize: 16, padding: '12px 14px' }}
+              disabled={orderScanning}
+            />
+            <button className="btn btn-primary" style={{ padding: '12px 24px', fontSize: 15 }} disabled={orderScanning || !orderScanValue.trim()} onClick={scanOrder}>
+              {orderScanning && <Spinner />}
+              {orderScanning ? 'กำลังตรวจสอบ…' : 'ตกลง'}
             </button>
           </div>
-        )}
+          {orderScanError && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-danger)' }}>{orderScanError}</div>}
+        </div>
+      )}
 
-        {submitError && (
-          <div className="card" style={{ flex: 'none', padding: '10px 14px', color: 'var(--color-danger)', fontSize: 12.5 }}>
-            {submitError}
+      {/* Box 3: the scanned order's own detail + actions. */}
+      {selectedOrder && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+            <span style={{ fontSize: 20, fontWeight: 700 }}>{selectedOrder.order_no}</span>
+            <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>{selectedOrder.store_code}</span>
           </div>
-        )}
-
-        {!selectedOrder && (
-          <div className="card" style={{ flex: 'none' }}>
-            <div className="card-title">Scan Order</div>
-            <div className="card-subtitle" style={{ marginBottom: 12 }}>
-              สแกนเลข order ที่จะปิดงาน
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input
-                ref={orderInputRef}
-                className="control"
-                placeholder="Scan หรือพิมพ์เลข order…"
-                value={orderScanValue}
-                onChange={(e) => setOrderScanValue(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && scanOrder()}
-                style={{ flex: '1 1 240px', maxWidth: 320, fontSize: 16, padding: '12px 14px' }}
-                disabled={orderScanning}
-              />
-              <button className="btn btn-primary" style={{ padding: '12px 24px', fontSize: 15 }} disabled={orderScanning || !orderScanValue.trim()} onClick={scanOrder}>
-                {orderScanning && <Spinner />}
-                {orderScanning ? 'กำลังตรวจสอบ…' : 'ตกลง'}
-              </button>
-            </div>
-            {orderScanError && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-danger)' }}>{orderScanError}</div>}
-          </div>
-        )}
-
-        {selectedOrder && (
-          <div className="card" style={{ flex: 'none', borderLeft: `10px solid ${bandColor}` }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-              <span style={{ fontSize: 22, fontWeight: 700 }}>{selectedOrder.order_no}</span>
-              <span style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>{selectedOrder.store_code}</span>
-            </div>
-            <div style={{ textAlign: 'center', fontSize: 44, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: band === 'green' ? 'var(--color-text)' : bandColor }}>{ageMinutes === null ? '—' : mmss(ageMinutes * 60)}</div>
-            <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--color-text-secondary)' }}>นับจากมอบหมาย · {selectedOrder.planned_pieces.toLocaleString()} ชิ้นตามแผน</div>
-          </div>
-        )}
-
-        {selectedOrder && (
-          <div style={{ flex: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginBottom: 14 }}>{selectedOrder.planned_pieces.toLocaleString()} ชิ้นตามแผน</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button className="btn btn-success" style={{ height: 50, fontSize: 15 }} disabled={submitting} onClick={() => setPending('100_percent')}>
               Completed
             </button>
@@ -327,14 +342,12 @@ export function PickCheckinBoard({ ageThresholds }: { ageThresholds: PickAgeThre
               ← เปลี่ยน Order (ยังไม่ปิดงาน)
             </button>
           </div>
-        )}
-
-        <div style={{ flex: 'none', marginTop: 'auto' }}>
-          <button className="btn btn-secondary" onClick={resetToScan}>
-            ↩ Scan รหัสพนักงานใหม่
-          </button>
         </div>
-      </div>
+      )}
+
+      <button className="btn btn-secondary" onClick={resetToScan}>
+        ↩ Scan รหัสพนักงานใหม่
+      </button>
 
       {pending && selectedOrder && (
         <Modal title={pending === '100_percent' ? 'Confirm Completed?' : 'Confirm Completed with Short?'} subtitle="ยืนยันผลการหยิบ" onSubmit={() => submit(pending)}>

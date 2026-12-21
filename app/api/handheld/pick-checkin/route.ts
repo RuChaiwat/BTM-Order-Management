@@ -4,17 +4,18 @@ import { getPickerActiveOrders } from '@/lib/queries/pickCompletion'
 
 /**
  * Public, unauthenticated -- same trust model as /api/handheld/picker-completions (Pickers have no
- * login of their own, migration 0015). Scanning the employee code here both validates the Picker
- * and starts (or resumes) their Check-in session in one step -- there's no separate "scan order"
- * step: the picker already knows their orders from Work Assignment, and getPickerActiveOrders
- * returns every open one regardless of which assignment_batch it came from, so a round isn't tied
- * to one single batch id.
+ * login of their own, migration 0015). Scanning the employee code here just validates the Picker
+ * and looks up their open orders -- no "Check-in session" is created (removed: GPS-stall detection
+ * was the only thing that needed a tracked session, and it was removed for being unreliable on
+ * mobile location accuracy; Live Picking Monitor now reads directly off which pickers have an open
+ * order, see src/lib/queries/pickMonitor.ts). There's no separate "scan order" step either: the
+ * picker already knows their orders from Work Assignment, and getPickerActiveOrders returns every
+ * open one regardless of which assignment_batch it came from, so a round isn't tied to one single
+ * batch id.
  *
- * POST { picker_id } -> { session, picker, orders }
+ * POST { picker_id } -> { picker, orders }
  *   - picker not found / inactive -> 404/409
- *   - picker has zero open orders right now -> 409 (nothing to check in for)
- *   - already has an open session -> returned as-is (resume), not an error: the Handheld reloading
- *     mid-shift (or a second scan by habit) shouldn't start a second session or reset the timer.
+ *   - picker has zero open orders right now -> 409 (nothing to show)
  */
 export async function POST(request: Request) {
   const { picker_id } = (await request.json().catch(() => ({}))) as { picker_id?: string }
@@ -27,17 +28,7 @@ export async function POST(request: Request) {
   if (!picker.active) return NextResponse.json({ error: `${picker.name_th || picker.name_en} (${picker.picker_id}) ถูกปิดใช้งาน` }, { status: 409 })
 
   const orders = await getPickerActiveOrders(admin, picker.warehouse_code ?? '', pickerId)
-  if (orders.length === 0) return NextResponse.json({ error: `${picker.name_th || picker.name_en} ยังไม่มีงานที่ได้รับมอบหมาย — Check-in ไม่ได้` }, { status: 409 })
+  if (orders.length === 0) return NextResponse.json({ error: `${picker.name_th || picker.name_en} ยังไม่มีงานที่ได้รับมอบหมาย` }, { status: 409 })
 
-  const { data: existing } = await admin.from('picker_checkin_sessions').select('session_id, started_at').eq('picker_id', pickerId).is('ended_at', null).maybeSingle()
-  if (existing) return NextResponse.json({ session: existing, picker, orders })
-
-  const { data: session, error } = await admin
-    .from('picker_checkin_sessions')
-    .insert({ picker_id: pickerId, warehouse_code: picker.warehouse_code })
-    .select('session_id, started_at')
-    .single()
-  if (error || !session) return NextResponse.json({ error: 'Check-in ไม่สำเร็จ ลองใหม่อีกครั้ง' }, { status: 409 })
-
-  return NextResponse.json({ session, picker, orders }, { status: 201 })
+  return NextResponse.json({ picker, orders })
 }

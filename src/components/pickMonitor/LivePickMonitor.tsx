@@ -19,15 +19,29 @@ function mmss(totalSeconds: number) {
 
 type Filter = 'all' | PickAgeBand
 
+/** Small badge counting how many rounds (fresh assignment_batches) this picker has had today --
+ * same figure Picker Productivity's own ROUND column shows. */
+function RoundsBadge({ n }: { n: number }) {
+  return (
+    <span
+      title={`เข้ารับงานวันนี้ ${n.toLocaleString()} รอบ`}
+      style={{ position: 'absolute', bottom: 4, right: 4, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 999, background: '#6B7280', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '16px', textAlign: 'center' }}
+    >
+      {n}
+    </span>
+  )
+}
+
 /**
- * Live Picking Monitor: every checked-in Picker as one tile, coloured by how long their OLDEST
- * still-open order has waited since being assigned (Configuration > Picking SLA & Alerts,
- * order_sla.*) -- green/yellow/orange/red, the exact same thresholds Orders/Backlog/Operations
- * Dashboard already age an order by, so a Pick tile reads consistently with every other page
- * instead of inventing its own scale. (GPS-stall detection off a picker's location was tried and
- * removed -- mobile location accuracy, ~15-30m, turned out to be the same scale as real in-aisle
- * movement between pick locations ~2-20m apart, so it couldn't reliably tell "stalled" apart from
- * "actively picking nearby" and produced false alarms.) Clicking a tile opens its detail + a short
+ * Live Picking Monitor: every Picker who currently has at least one open order, as one tile,
+ * coloured by how long their OLDEST still-open order has waited since being assigned
+ * (Configuration > Picking SLA & Alerts, order_sla.*) -- green/yellow/orange/red, the exact same
+ * thresholds Orders/Backlog/Operations Dashboard already age an order by, so a Pick tile reads
+ * consistently with every other page instead of inventing its own scale. Not a tracked "Check-in"
+ * session (removed along with GPS-stall detection -- mobile location accuracy, ~15-30m, turned out
+ * the same scale as real in-aisle movement ~2-20m apart, so it couldn't reliably tell "stalled"
+ * apart from "actively picking nearby"): a picker appears the moment Admin assigns them work and
+ * drops off the moment their last open order closes. Clicking a tile opens its detail + a short
  * message sent to that Picker's own Handheld, delivered by its own poll (not instant) -- see
  * /api/pick-checkin/messages.
  */
@@ -87,7 +101,7 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
       <div className="card">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
           <span className="card-title">Live Picking Monitor</span>
-          <span className="card-subtitle">Picker ที่กำลัง Check-in {sorted.length.toLocaleString()} คน</span>
+          <span className="card-subtitle">Picker ที่มีงานค้างอยู่ {sorted.length.toLocaleString()} คน</span>
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '10px 0 12px' }}>
@@ -124,7 +138,7 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
             const ageMinutes = orderAgeMinutes(c)
             return (
               <button
-                key={c.session_id}
+                key={c.picker_id}
                 type="button"
                 onClick={() => {
                   setError(null)
@@ -139,25 +153,26 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
                 <div style={{ fontSize: 10.5, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', padding: '0 4px' }}>{c.zones.length ? c.zones.join(', ') : '—'}</div>
                 <div style={{ fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: band === 'green' ? undefined : color }}>{ageMinutes === null ? '—' : mmss(ageMinutes * 60)}</div>
                 <div style={{ fontSize: 10.5, color: 'var(--color-text-secondary)', padding: '0 4px 4px' }}>{c.openOrders} order ค้าง</div>
+                <RoundsBadge n={c.roundsToday} />
               </button>
             )
           })}
-          {sorted.length === 0 && <div style={{ gridColumn: '1 / -1', color: 'var(--color-text-secondary)', fontSize: 13 }}>ยังไม่มี Picker ที่ Check-in อยู่ตอนนี้</div>}
+          {sorted.length === 0 && <div style={{ gridColumn: '1 / -1', color: 'var(--color-text-secondary)', fontSize: 13 }}>ยังไม่มี Picker ที่มีงานค้างอยู่ตอนนี้</div>}
         </div>
         {sorted.length > 0 && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-text-secondary)' }}>กดที่การ์ดเพื่อดูรายละเอียด{canMessage ? ' และส่งข้อความถึง Picker คนนั้น' : ''}</div>}
       </div>
 
       {selected && (
-        <Modal title={`${selected.pickerName} (${selected.picker_id})`} subtitle="รายละเอียด Check-in" onSubmit={canMessage ? sendMessage : undefined}>
+        <Modal title={`${selected.pickerName} (${selected.picker_id})`} subtitle="รายละเอียดงานที่ค้างอยู่" onSubmit={canMessage ? sendMessage : undefined}>
           <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', rowGap: 6, fontSize: 13.5 }}>
-            <span style={{ color: 'var(--color-text-secondary)' }}>Check-in ตั้งแต่</span>
-            <span>{new Date(selected.started_at).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
             <span style={{ color: 'var(--color-text-secondary)' }}>Zone</span>
             <span>{selected.zones.length ? selected.zones.join(', ') : '—'}</span>
             <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างอยู่</span>
             <span>{selected.openOrders}</span>
             <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างนานสุด</span>
             <span style={{ fontWeight: 700, color: bandOf(selected) === 'green' ? undefined : PICK_AGE_COLOR[bandOf(selected)] }}>{orderAgeMinutes(selected) === null ? 'ไม่มี (เป็น Order Consolidate ทั้งหมด)' : mmss(orderAgeMinutes(selected)! * 60)}</span>
+            <span style={{ color: 'var(--color-text-secondary)' }}>เข้ารับงานวันนี้</span>
+            <span>{selected.roundsToday.toLocaleString()} รอบ</span>
           </div>
           {canMessage && (
             <div style={{ padding: '12px 24px 0' }}>

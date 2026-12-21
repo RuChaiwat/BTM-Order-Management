@@ -18,10 +18,6 @@ interface PickerOrder {
   status: string
   assigned_time: string | null
 }
-interface Session {
-  session_id: string
-  started_at: string
-}
 
 const CHECKIN_API = '/api/handheld/pick-checkin'
 const COMPLETION_API = '/api/handheld/picker-completions'
@@ -36,20 +32,23 @@ function mmss(totalSeconds: number) {
 }
 
 /**
- * Pick Check-in: scanning the employee code both validates the Picker (active, has at least one
- * open order right now) and starts their Check-in session in one step -- no separate "scan order"
- * confirm screen, and no fixed sequence to work through: every open order shows at once and any
- * one of them can be picked to close, same freedom PickCompletionBoard already gave an office user
- * (this is its own, Handheld-only component rather than a third mode bolted onto that shared one,
- * so Check-in/the minimum-duration gate can't leak into the office-operated /pick-completion page
- * -- same reasoning PackHandheldBoard is its own component, separate from Pack's admin screens).
+ * Pick Check-in: scanning the employee code just validates the Picker (active, has at least one
+ * open order right now) and shows their open order list -- no tracked session, no separate "scan
+ * order" step: the picker already knows their orders from Work Assignment, and every open one
+ * shows at once regardless of which assignment_batch it came from, so a round isn't tied to one
+ * single batch id, and any one of them can be picked to close (this is its own, Handheld-only
+ * component rather than a third mode bolted onto PickCompletionBoard, so the minimum-duration gate
+ * can't leak into the office-operated /pick-completion page -- same reasoning PackHandheldBoard is
+ * its own component, separate from Pack's admin screens).
  *
- * (GPS-stall detection was tried here and removed -- mobile location accuracy turned out too
- * coarse, same scale as real in-aisle movement, to tell "stalled" apart from "actively picking
- * nearby" without false alarms. Live Picking Monitor now colours a tile by order age instead.)
- * While checked in: just an "On Process" indicator for as long as any order stays open; closing
- * the last one ends the session. HANDHELD_BUSY_ATTR is held the whole time so the Handheld
- * idle-return-to-menu feature doesn't kick a picker back to the menu mid-shift.
+ * (A tracked Check-in session with GPS-stall detection was tried here and removed -- mobile
+ * location accuracy turned out too coarse, same scale as real in-aisle movement, to tell "stalled"
+ * apart from "actively picking nearby" without false alarms. Live Picking Monitor now shows every
+ * Picker with an open order directly, no session needed, and colours a tile by order age instead.)
+ * Each order shows its own running time since Admin assigned it, live -- the minimum-duration gate
+ * (submitPickerCompletion) is checked against that same assigned_time. HANDHELD_BUSY_ATTR is held
+ * for as long as the order list is showing, so the Handheld idle-return-to-menu feature doesn't
+ * kick a picker back to the menu mid-round.
  */
 export function PickCheckinBoard() {
   const scanInputRef = useRef<HTMLInputElement>(null)
@@ -58,7 +57,6 @@ export function PickCheckinBoard() {
   const [loading, setLoading] = useState(false)
 
   const [picker, setPicker] = useState<Picker | null>(null)
-  const [session, setSession] = useState<Session | null>(null)
   const [orders, setOrders] = useState<PickerOrder[]>([])
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [pending, setPending] = useState<'100_percent' | 'short' | null>(null)
@@ -71,10 +69,10 @@ export function PickCheckinBoard() {
   const messageTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
-    if (!session) return
+    if (!picker) return
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
-  }, [session])
+  }, [picker])
 
   useEffect(() => {
     if (scanError) {
@@ -83,21 +81,22 @@ export function PickCheckinBoard() {
     }
   }, [scanError])
 
-  // Holds HANDHELD_BUSY_ATTR for the whole Check-in, not just while a submit is in flight, so the
-  // idle guard never fires mid-round -- same pattern as PackHandheldBoard's own timer screen.
+  // Holds HANDHELD_BUSY_ATTR for as long as the order list is showing, not just while a submit is
+  // in flight, so the idle guard never fires mid-round -- same pattern as PackHandheldBoard's own
+  // timer screen.
   useEffect(() => {
-    if (session && !done) document.documentElement.setAttribute(HANDHELD_BUSY_ATTR, '1')
+    if (picker && !done) document.documentElement.setAttribute(HANDHELD_BUSY_ATTR, '1')
     else document.documentElement.removeAttribute(HANDHELD_BUSY_ATTR)
     return () => document.documentElement.removeAttribute(HANDHELD_BUSY_ATTR)
-  }, [session, done])
+  }, [picker, done])
 
   // Poll for a short message from a Supervisor watching Live Picking Monitor -- delivered this
   // way (not true push), so it can take up to MESSAGE_POLL_MS to show up.
   useEffect(() => {
-    if (!session || done) return
+    if (!picker || done) return
     async function poll() {
       try {
-        const res = await fetch(`${MESSAGES_API}?session_id=${session!.session_id}`, { cache: 'no-store' })
+        const res = await fetch(`${MESSAGES_API}?picker_id=${encodeURIComponent(picker!.picker_id)}`, { cache: 'no-store' })
         if (!res.ok) return
         const body = (await res.json()) as { messages: { id: string; message: string }[] }
         if (body.messages?.length > 0) setIncomingMessage(body.messages[body.messages.length - 1].message)
@@ -111,7 +110,7 @@ export function PickCheckinBoard() {
       if (messageTimer.current) clearInterval(messageTimer.current)
       messageTimer.current = null
     }
-  }, [session, done])
+  }, [picker, done])
 
   async function checkIn() {
     const value = scanValue.trim().toUpperCase()
@@ -126,7 +125,6 @@ export function PickCheckinBoard() {
       return
     }
     setPicker(body.picker)
-    setSession(body.session)
     setOrders(body.orders)
     setSelectedOrderId(null)
     setDone(false)
@@ -136,7 +134,6 @@ export function PickCheckinBoard() {
 
   function resetToScan() {
     setPicker(null)
-    setSession(null)
     setOrders([])
     setSelectedOrderId(null)
     setPending(null)
@@ -167,15 +164,14 @@ export function PickCheckinBoard() {
   }
 
   const displayName = picker ? picker.name_th || picker.name_en : ''
-  const elapsedSec = session ? (now - new Date(session.started_at).getTime()) / 1000 : 0
 
-  if (!picker || !session) {
+  if (!picker) {
     return (
       <div className="page-body" style={{ gap: 16 }}>
         <div className="card">
           <div className="card-title">Scan รหัสพนักงาน</div>
           <div className="card-subtitle" style={{ marginBottom: 12 }}>
-            ตรวจสอบสิทธิ์ + งานที่มอบหมายอัตโนมัติ · ผ่านแล้ว = Check-in ทันที
+            ตรวจสอบสิทธิ์ + แสดงงานที่มอบหมายอัตโนมัติ
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input
@@ -190,7 +186,7 @@ export function PickCheckinBoard() {
             />
             <button className="btn btn-primary" style={{ padding: '12px 24px', fontSize: 15 }} disabled={loading} onClick={checkIn}>
               {loading && <Spinner />}
-              {loading ? 'กำลังตรวจสอบ…' : 'Check-in'}
+              {loading ? 'กำลังตรวจสอบ…' : 'ตกลง'}
             </button>
           </div>
           {scanError && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-danger)' }}>{scanError}</div>}
@@ -204,7 +200,6 @@ export function PickCheckinBoard() {
       <div className="page-body" style={{ gap: 16 }}>
         <div className="card" style={{ background: 'var(--color-success-bg)', borderColor: 'var(--color-success-border)' }}>
           <div style={{ fontWeight: 700, color: 'var(--color-success-dark)' }}>✓ ปิดงานครบทุก Order ในรอบนี้แล้ว</div>
-          <div style={{ fontSize: 13, color: 'var(--color-success-dark)' }}>ออกจาก Check-in อัตโนมัติ</div>
         </div>
         <button className="btn btn-secondary" onClick={resetToScan}>
           ↩ Scan รหัสพนักงานใหม่
@@ -220,19 +215,11 @@ export function PickCheckinBoard() {
       <div className="page-body" style={{ gap: 12, flex: 1, minHeight: 0 }}>
         <div className="card" style={{ flex: 'none' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontSize: 17, fontWeight: 700 }}>
-                {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
-              </div>
+            <div style={{ fontSize: 17, fontWeight: 700 }}>
+              {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
             </div>
-            <div style={{ marginLeft: 'auto', fontSize: 34, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{mmss(elapsedSec)}</div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-success)', animation: 'btm-pulse 1.4s infinite' }} />
-            <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 600 }}>On Process</span>
             <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>เหลือ {orders.length} order</span>
           </div>
-          <style>{'@keyframes btm-pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }'}</style>
         </div>
 
         {incomingMessage && (
@@ -256,39 +243,46 @@ export function PickCheckinBoard() {
         {/* Only this list scrolls -- the Completed / Completed with Short buttons below stay in
             place no matter how many orders are in the round, so they never need a scroll to reach. */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {orders.map((o) => (
-            <button
-              key={o.order_id}
-              type="button"
-              onClick={() => setSelectedOrderId(o.order_id === selectedOrderId ? null : o.order_id)}
-              className="card"
-              style={{
-                display: 'flex',
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 16,
-                flexWrap: 'wrap',
-                padding: '14px 18px',
-                width: '100%',
-                textAlign: 'left',
-                cursor: 'pointer',
-                font: 'inherit',
-                color: 'inherit',
-                borderWidth: o.order_id === selectedOrderId ? 2 : 1,
-                borderColor: o.order_id === selectedOrderId ? 'var(--color-info)' : undefined,
-                background: o.order_id === selectedOrderId ? 'var(--color-info-bg)' : undefined,
-              }}
-            >
-              <div style={{ flex: '1 1 160px' }}>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>{o.order_no}</div>
-                <div style={{ fontSize: 12, color: '#6B7280' }}>{o.store_code}</div>
-              </div>
-              <div style={{ flex: '0 0 auto', textAlign: 'center' }}>
-                <div style={{ fontSize: 17, fontWeight: 700 }}>{o.planned_pieces}</div>
-                <div style={{ fontSize: 11, color: '#6B7280' }}>ชิ้นตามแผน</div>
-              </div>
-            </button>
-          ))}
+          {orders.map((o) => {
+            const elapsedSec = o.assigned_time ? Math.max(0, (now - new Date(o.assigned_time).getTime()) / 1000) : null
+            return (
+              <button
+                key={o.order_id}
+                type="button"
+                onClick={() => setSelectedOrderId(o.order_id === selectedOrderId ? null : o.order_id)}
+                className="card"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 16,
+                  flexWrap: 'wrap',
+                  padding: '14px 18px',
+                  width: '100%',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  font: 'inherit',
+                  color: 'inherit',
+                  borderWidth: o.order_id === selectedOrderId ? 2 : 1,
+                  borderColor: o.order_id === selectedOrderId ? 'var(--color-info)' : undefined,
+                  background: o.order_id === selectedOrderId ? 'var(--color-info-bg)' : undefined,
+                }}
+              >
+                <div style={{ flex: '1 1 160px' }}>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>{o.order_no}</div>
+                  <div style={{ fontSize: 12, color: '#6B7280' }}>{o.store_code}</div>
+                </div>
+                <div style={{ flex: '0 0 auto', textAlign: 'center' }}>
+                  <div style={{ fontSize: 17, fontWeight: 700 }}>{o.planned_pieces}</div>
+                  <div style={{ fontSize: 11, color: '#6B7280' }}>ชิ้นตามแผน</div>
+                </div>
+                <div style={{ flex: '0 0 auto', textAlign: 'center' }}>
+                  <div style={{ fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{elapsedSec === null ? '—' : mmss(elapsedSec)}</div>
+                  <div style={{ fontSize: 11, color: '#6B7280' }}>นับจากมอบหมาย</div>
+                </div>
+              </button>
+            )
+          })}
         </div>
 
         <div style={{ flex: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -23,7 +23,7 @@ export async function submitPickerCompletion(
   admin: SupabaseClient,
   { orderId, pickerId, result, changedBy }: { orderId: string; pickerId: string; result: '100_percent' | 'short'; changedBy: string | null },
 ): Promise<SubmitPickerCompletionResult> {
-  const { data: order } = await admin.from('orders').select('order_id, status, planned_pieces, assignment_batch_id, consolidation_batch_id').eq('order_id', orderId).single()
+  const { data: order } = await admin.from('orders').select('order_id, status, planned_pieces, assignment_batch_id, consolidation_batch_id, assigned_time').eq('order_id', orderId).single()
   if (!order) return { ok: false, httpStatus: 404, error: 'ไม่พบ Order นี้' }
   if (!['assigned', 'in_progress', 'correction_in_progress'].includes(order.status)) {
     return { ok: false, httpStatus: 409, error: `Order นี้อยู่ในสถานะ "${orderStatusTh(order.status)}" ยืนยันเสร็จได้เฉพาะ Order ที่มอบหมายแล้ว กำลังหยิบ หรือส่งกลับแก้ไข` }
@@ -34,16 +34,15 @@ export async function submitPickerCompletion(
     return { ok: false, httpStatus: 409, error: 'Order นี้ไม่ได้มอบหมายให้ Picker คนนี้' }
   }
 
-  // Pick Check-in minimum-duration gate (only applies when this picker actually has an open
-  // Check-in session -- the office-operated /pick-completion route never creates one, so this is
-  // a no-op there, same business rules either way per this function's own shared-function note).
-  const { data: openSession } = await admin.from('picker_checkin_sessions').select('session_id, started_at').eq('picker_id', pickerId).is('ended_at', null).maybeSingle()
-  if (openSession) {
+  // Minimum-duration gate -- anchored on the order's own assigned_time (since Pick Check-in no
+  // longer tracks a session), so an order can't be marked done suspiciously fast after being
+  // handed out. Applies to any closure, Handheld or office.
+  if (order.assigned_time) {
     const minMinutes = await getPickMinDurationMinutes(admin)
-    const elapsedMs = Date.now() - new Date(openSession.started_at).getTime()
+    const elapsedMs = Date.now() - new Date(order.assigned_time).getTime()
     if (elapsedMs < minMinutes * 60_000) {
       const left = Math.ceil((minMinutes * 60_000 - elapsedMs) / 1000)
-      return { ok: false, httpStatus: 409, error: `ปิดงานเร็วเกินไป — ต้องผ่านอย่างน้อย ${minMinutes} นาทีนับจาก Check-in (เหลืออีก ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` }
+      return { ok: false, httpStatus: 409, error: `ปิดงานเร็วเกินไป — ต้องผ่านอย่างน้อย ${minMinutes} นาทีนับจากเวลามอบหมายงาน (เหลืออีก ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` }
     }
   }
 
@@ -120,20 +119,6 @@ export async function submitPickerCompletion(
           })
         }
       }
-    }
-  }
-
-  // This order may have just been this picker's last open one -- if they have an open Check-in
-  // session, and nothing else of theirs is still open, end it (stops the Live Picking Monitor tile
-  // for them).
-  if (openSession) {
-    const { data: myBatches } = await admin.from('assignment_batches').select('assignment_batch_id').eq('picker_id', pickerId)
-    const batchIds = (myBatches ?? []).map((b) => b.assignment_batch_id)
-    const { count: stillOpen } = batchIds.length
-      ? await admin.from('orders').select('order_id', { count: 'exact', head: true }).in('assignment_batch_id', batchIds).in('status', ['assigned', 'in_progress', 'correction_in_progress'])
-      : { count: 0 }
-    if ((stillOpen ?? 0) === 0) {
-      await admin.from('picker_checkin_sessions').update({ ended_at: new Date().toISOString() }).eq('session_id', openSession.session_id).is('ended_at', null)
     }
   }
 

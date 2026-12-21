@@ -22,10 +22,7 @@ export async function POST(request: Request) {
   if (!picker_id || !text) return NextResponse.json({ error: 'picker_id และข้อความต้องระบุ' }, { status: 400 })
 
   const admin = createAdminClient()
-  const { data: session } = await admin.from('picker_checkin_sessions').select('session_id').eq('picker_id', picker_id).is('ended_at', null).maybeSingle()
-  if (!session) return NextResponse.json({ error: 'Picker คนนี้ไม่ได้ Check-in อยู่ตอนนี้ — ส่งข้อความไม่ได้' }, { status: 409 })
-
-  const { error } = await admin.from('picker_messages').insert({ session_id: session.session_id, picker_id, message: text.slice(0, 500), sent_by: caller.user_id })
+  const { error } = await admin.from('picker_messages').insert({ picker_id, message: text.slice(0, 500), sent_by: caller.user_id })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ ok: true }, { status: 201 })
 }

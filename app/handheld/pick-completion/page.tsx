@@ -2,8 +2,9 @@ import { TopBar } from '@/components/TopBar'
 import { HandheldNav } from '@/components/handheld/HandheldNav'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getHandheldIdleMinutes } from '@/lib/handheld'
+import { getSlaThresholds } from '@/lib/orderAlerts'
 
-// Reads Configuration > Handheld on every load.
+// Reads Configuration > Handheld / Picking SLA & Alerts on every load.
 export const dynamic = 'force-dynamic'
 import { PickCheckinBoard } from '@/components/pickCompletion/PickCheckinBoard'
 
@@ -19,20 +20,21 @@ import { PickCheckinBoard } from '@/components/pickCompletion/PickCheckinBoard'
  * A device is set up ONCE to always open this exact URL (bookmark/kiosk shortcut) -- the same
  * "configure the device once" pattern as Work Assignment's Chrome --kiosk-printing shortcut.
  *
- * Renders PickCheckinBoard, not the shared PickCompletionBoard: Check-in (scan validates +
- * starts the round in one step, no order-scan step), the running timer, the GPS pings and the
- * 5-minute-minimum gate are all Handheld-only concepts (Pick Check-in feature) that don't belong
- * on the office-operated /pick-completion page, which still uses PickCompletionBoard unchanged.
+ * Renders PickCheckinBoard, not the shared PickCompletionBoard: scanning an order one at a time,
+ * the running colour timer and the 5-minute-minimum gate are all Handheld-only concepts (Pick
+ * Check-in feature) that don't belong on the office-operated /pick-completion page, which still
+ * uses PickCompletionBoard unchanged.
  */
 export default async function HandheldPickCompletionPage() {
-  const idleMinutes = await getHandheldIdleMinutes(createAdminClient())
+  const admin = createAdminClient()
+  const [idleMinutes, sla] = await Promise.all([getHandheldIdleMinutes(admin), getSlaThresholds(admin)])
   return (
     <div className="app-shell">
       <div className="app-main">
         <TopBar title="Pick Completion" subtitle="ปิดงานหยิบของฉัน">
           <HandheldNav idleMinutes={idleMinutes} />
         </TopBar>
-        <PickCheckinBoard />
+        <PickCheckinBoard ageThresholds={{ warningMinutes: sla.pickWarningMinutes, overdueMinutes: sla.pickOverdueMinutes, criticalMinutes: sla.pickCriticalMinutes }} />
       </div>
     </div>
   )

@@ -95,7 +95,10 @@ export function PickCheckinBoard({ ageThresholds, minDurationMinutes }: { ageThr
   }, [scanError])
 
   useEffect(() => {
-    if (picker && !selectedOrder && !done) orderInputRef.current?.focus()
+    if (picker && !selectedOrder && !done) {
+      orderInputRef.current?.focus()
+      orderInputRef.current?.select()
+    }
   }, [picker, selectedOrder, done, orderScanError])
 
   // Holds HANDHELD_BUSY_ATTR for as long as the round is open, not just while a submit is in
@@ -262,15 +265,12 @@ export function PickCheckinBoard({ ageThresholds, minDurationMinutes }: { ageThr
 
   return (
     <div className="page-body" style={{ gap: 12 }}>
-      {/* Box 1: picker + remaining order count, top-banded by the same colour as the timer below. */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ background: bandColor, height: 8 }} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 16px' }}>
-          <div style={{ fontSize: 17, fontWeight: 700 }}>
-            {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
-          </div>
-          <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>เหลือ {orders.length} order</span>
+      {/* Box 1: picker + remaining order count, left-banded by the same colour as the timer below. */}
+      <div className="card" style={{ borderLeft: `8px solid ${bandColor}`, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 17, fontWeight: 700 }}>
+          {displayName} <span style={{ fontWeight: 400, color: '#6B7280', fontSize: 13 }}>({picker.picker_id})</span>
         </div>
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--color-text-secondary)' }}>เหลือ {orders.length} order</span>
       </div>
 
       {incomingMessage && (
@@ -311,7 +311,7 @@ export function PickCheckinBoard({ ageThresholds, minDurationMinutes }: { ageThr
               value={orderScanValue}
               onChange={(e) => setOrderScanValue(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && scanOrder()}
-              style={{ flex: '1 1 240px', maxWidth: 320, fontSize: 16, padding: '12px 14px' }}
+              style={{ flex: '1 1 240px', maxWidth: 320, fontSize: 16, padding: '12px 14px', borderColor: orderScanError ? 'var(--color-danger)' : undefined, background: orderScanError ? 'var(--color-danger-bg)' : undefined }}
               disabled={orderScanning}
             />
             <button className="btn btn-primary" style={{ padding: '12px 24px', fontSize: 15 }} disabled={orderScanning || !orderScanValue.trim()} onClick={scanOrder}>

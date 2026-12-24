@@ -258,8 +258,11 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                 <span>{selected.roundsToday.toLocaleString()} รอบ</span>
               </div>
               <ModalFooter>
+                <button type="button" className="modal-footer-btn btn-secondary" onClick={closeModal}>
+                  ย้อนกลับ
+                </button>
                 {canManage && (
-                  <button type="button" className="modal-footer-btn btn-danger-outline" onClick={openUnassignView}>
+                  <button type="button" className="modal-footer-btn btn-secondary" onClick={openUnassignView}>
                     ยกเลิกมอบหมาย Order
                   </button>
                 )}
@@ -268,9 +271,6 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                     ส่งข้อความ
                   </button>
                 )}
-                <button type="button" className="modal-footer-btn btn-secondary" onClick={closeModal}>
-                  ย้อนกลับ
-                </button>
               </ModalFooter>
             </>
           )}
@@ -328,8 +328,9 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                             {o.store_code} · {o.planned_pieces.toLocaleString()} ชิ้น
                           </div>
                         </div>
-                        <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy || isRefreshing || unassigningId === o.order_id} onClick={() => unassignOne(o.order_id)} title="ยกเลิกมอบหมาย Order นี้">
-                          {unassigningId === o.order_id ? <Spinner /> : '🗑'}
+                        <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy || isRefreshing || unassigningId === o.order_id} onClick={() => unassignOne(o.order_id)}>
+                          {unassigningId === o.order_id && <Spinner />}
+                          ลบ
                         </button>
                       </div>
                     ))}

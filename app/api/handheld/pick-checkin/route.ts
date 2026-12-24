@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getPickerActiveOrders } from '@/lib/queries/pickCompletion'
+import { cancelStaleAssignments } from '@/lib/orderUnassign'
 
 /**
  * Public, unauthenticated -- same trust model as /api/handheld/picker-completions (Pickers have no
@@ -23,6 +24,10 @@ export async function POST(request: Request) {
   if (!pickerId) return NextResponse.json({ error: 'กรุณา scan รหัสพนักงาน' }, { status: 400 })
 
   const admin = createAdminClient()
+  // Safety net for the daily cron's loose timing (same pattern as cancelStalePackSessions) -- a
+  // picker's own open-order list must never still include something that carried over from a
+  // previous day uncancelled.
+  await cancelStaleAssignments(admin)
   const { data: picker } = await admin.from('pickers').select('picker_id, name_en, name_th, active, warehouse_code').eq('picker_id', pickerId).maybeSingle()
   if (!picker) return NextResponse.json({ error: `ไม่พบรหัสพนักงาน ${pickerId} หรือรหัสนี้ไม่ใช่พนักงานหยิบสินค้า` }, { status: 404 })
   if (!picker.active) return NextResponse.json({ error: `${picker.name_th || picker.name_en} (${picker.picker_id}) ถูกปิดใช้งาน` }, { status: 409 })

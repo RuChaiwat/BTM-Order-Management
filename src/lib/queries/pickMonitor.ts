@@ -60,6 +60,10 @@ export async function getLivePickingMonitorData(db: SupabaseClient, warehouseCod
     .select('assignment_batch_id, picker_id, assigned_time')
     .eq('warehouse_code', warehouseCode)
     .not('picker_id', 'is', null)
+    // A cancelled batch (every order unassigned -- manually or by the stale-assignment cron, see
+    // src/lib/orderUnassign.ts) never has any open orders left, so it would contribute nothing to
+    // the monitor anyway; excluding it here also keeps it out of this picker's "rounds today" count.
+    .neq('status', 'cancelled')
   const batches = (batchRows ?? []) as { assignment_batch_id: string; picker_id: string; assigned_time: string | null }[]
   if (batches.length === 0) return { checkins: [] }
 

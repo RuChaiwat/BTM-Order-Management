@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Modal, ModalFooter } from '../Modal'
 import { Spinner } from '../Spinner'
 import { apiFetch } from '../../lib/apiFetch'
@@ -18,6 +19,13 @@ function mmss(totalSeconds: number) {
 }
 
 type Filter = 'all' | PickAgeBand
+type MonitorView = 'menu' | 'message' | 'unassign'
+interface PickerOrder {
+  order_id: string
+  order_no: string
+  store_code: string
+  planned_pieces: number
+}
 
 /** Small badge counting how many rounds (fresh assignment_batches) this picker has had today --
  * same figure Picker Productivity's own ROUND column shows. */
@@ -41,17 +49,25 @@ function RoundsBadge({ n }: { n: number }) {
  * session (removed along with GPS-stall detection -- mobile location accuracy, ~15-30m, turned out
  * the same scale as real in-aisle movement ~2-20m apart, so it couldn't reliably tell "stalled"
  * apart from "actively picking nearby"): a picker appears the moment Admin assigns them work and
- * drops off the moment their last open order closes. Clicking a tile opens its detail + a short
- * message sent to that Picker's own Handheld, delivered by its own poll (not instant) -- see
- * /api/pick-checkin/messages.
+ * drops off the moment their last open order closes (manually, or automatically if it carried over
+ * from a previous day uncancelled -- see src/lib/orderUnassign.ts). Clicking a tile opens a small
+ * menu: Unassign order(s) (pulls work back to the pool for someone else), send a short message
+ * (delivered by the Handheld's own poll, not instant -- see /api/pick-checkin/messages), or back.
  */
-export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { checkins: LiveCheckin[]; ageThresholds: PickAgeThresholds; canMessage: boolean }) {
+export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checkins: LiveCheckin[]; ageThresholds: PickAgeThresholds; canManage: boolean }) {
+  const router = useRouter()
+  const [isRefreshing, startRefresh] = useTransition()
   const [now, setNow] = useState(Date.now())
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<LiveCheckin | null>(null)
+  const [view, setView] = useState<MonitorView>('menu')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const [orders, setOrders] = useState<PickerOrder[] | null>(null)
+  const [ordersLoading, setOrdersLoading] = useState(false)
+  const [unassigningId, setUnassigningId] = useState<string | null>(null)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -71,6 +87,71 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
   const counts = { green: 0, yellow: 0, orange: 0, red: 0 }
   for (const c of sorted) counts[bandOf(c)]++
 
+  function openTile(c: LiveCheckin) {
+    setError(null)
+    setMessage('')
+    setOrders(null)
+    setView('menu')
+    setSelected(c)
+  }
+
+  function closeModal() {
+    setSelected(null)
+    setView('menu')
+    setOrders(null)
+    setError(null)
+  }
+
+  async function openUnassignView() {
+    if (!selected) return
+    setView('unassign')
+    setError(null)
+    setOrdersLoading(true)
+    try {
+      const res = await apiFetch(`/api/picker-completions?picker_id=${encodeURIComponent(selected.picker_id)}`)
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error)
+      setOrders(body.orders ?? [])
+    } catch (e) {
+      setError((e as Error).message)
+      setOrders([])
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
+  async function unassignOne(orderId: string) {
+    setUnassigningId(orderId)
+    setError(null)
+    try {
+      const res = await apiFetch(`/api/orders/${orderId}/unassign`, { method: 'POST' })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error)
+      setOrders((prev) => {
+        const next = (prev ?? []).filter((o) => o.order_id !== orderId)
+        if (next.length === 0) startRefresh(() => router.refresh())
+        return next
+      })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setUnassigningId(null)
+    }
+  }
+
+  async function unassignAll() {
+    if (!orders || orders.length === 0) return
+    setBusy(true)
+    setError(null)
+    const results = await Promise.all(orders.map((o) => apiFetch(`/api/orders/${o.order_id}/unassign`, { method: 'POST' }).then(async (res) => ({ order: o, ok: res.ok, body: await res.json() }))))
+    const failed = results.filter((r) => !r.ok)
+    setOrders(failed.map((r) => r.order))
+    setBusy(false)
+    if (failed.length > 0) setError(`ยกเลิกไม่สำเร็จ ${failed.length} order: ${failed[0].body.error}`)
+    startRefresh(() => router.refresh())
+    if (failed.length === 0) closeModal()
+  }
+
   async function sendMessage() {
     if (!selected || !message.trim()) return
     setBusy(true)
@@ -80,7 +161,7 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
       const body = await res.json()
       if (!res.ok) throw new Error(body.error)
       setMessage('')
-      setSelected(null)
+      closeModal()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -140,11 +221,7 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
               <button
                 key={c.picker_id}
                 type="button"
-                onClick={() => {
-                  setError(null)
-                  setMessage('')
-                  setSelected(c)
-                }}
+                onClick={() => openTile(c)}
                 title={`${c.pickerName} · ${c.openOrders} order`}
                 style={{ display: 'flex', flexDirection: 'column', position: 'relative', opacity: dim ? 0.25 : 1, minHeight: 92, borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-surface, #fff)', padding: 0, overflow: 'hidden', cursor: 'pointer', textAlign: 'center', fontFamily: 'inherit', color: 'inherit' }}
               >
@@ -159,45 +236,116 @@ export function LivePickMonitor({ checkins, ageThresholds, canMessage }: { check
           })}
           {sorted.length === 0 && <div style={{ gridColumn: '1 / -1', color: 'var(--color-text-secondary)', fontSize: 13 }}>ยังไม่มี Picker ที่มีงานค้างอยู่ตอนนี้</div>}
         </div>
-        {sorted.length > 0 && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-text-secondary)' }}>กดที่การ์ดเพื่อดูรายละเอียด{canMessage ? ' และส่งข้อความถึง Picker คนนั้น' : ''}</div>}
+        {sorted.length > 0 && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-text-secondary)' }}>กดที่การ์ดเพื่อดูรายละเอียด{canManage ? ' จัดการการมอบหมาย หรือส่งข้อความ' : ''}</div>}
       </div>
 
       {selected && (
-        <Modal title={`${selected.pickerName} (${selected.picker_id})`} subtitle="รายละเอียดงานที่ค้างอยู่" onSubmit={canMessage ? sendMessage : undefined}>
-          <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', rowGap: 6, fontSize: 13.5 }}>
-            <span style={{ color: 'var(--color-text-secondary)' }}>Zone</span>
-            <span>{selected.zones.length ? selected.zones.join(', ') : '—'}</span>
-            <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างอยู่</span>
-            <span>{selected.openOrders}</span>
-            <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างนานสุด</span>
-            <span style={{ fontWeight: 700, color: bandOf(selected) === 'green' ? undefined : PICK_AGE_COLOR[bandOf(selected)] }}>{orderAgeMinutes(selected) === null ? 'ไม่มี (เป็น Order Consolidate ทั้งหมด)' : mmss(orderAgeMinutes(selected)! * 60)}</span>
-            <span style={{ color: 'var(--color-text-secondary)' }}>เข้ารับงานวันนี้</span>
-            <span>{selected.roundsToday.toLocaleString()} รอบ</span>
-          </div>
-          {canMessage && (
-            <div style={{ padding: '12px 24px 0' }}>
-              <div style={{ fontSize: 12.5, marginBottom: 8, color: 'var(--color-text-secondary)' }}>ส่งข้อความถึงจอ Handheld ของ Picker คนนี้ (ขึ้นภายในประมาณ 10-15 วินาที)</div>
-              <textarea
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="เช่น ติดปัญหาอะไรหรือเปล่าครับ แจ้งเราด้วย"
-                maxLength={500}
-                style={{ width: '100%', minHeight: 64, border: '1px solid var(--color-border)', borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontFamily: 'inherit' }}
-              />
-              {error && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-danger)' }}>{error}</div>}
-            </div>
+        <Modal
+          title={`${selected.pickerName} (${selected.picker_id})`}
+          subtitle={view === 'unassign' ? 'ยกเลิกการมอบหมาย Order' : view === 'message' ? 'ส่งข้อความ' : 'รายละเอียดงานที่ค้างอยู่'}
+          onSubmit={view === 'message' ? sendMessage : undefined}
+        >
+          {view === 'menu' && (
+            <>
+              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', rowGap: 6, fontSize: 13.5 }}>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Zone</span>
+                <span>{selected.zones.length ? selected.zones.join(', ') : '—'}</span>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างอยู่</span>
+                <span>{selected.openOrders}</span>
+                <span style={{ color: 'var(--color-text-secondary)' }}>Order ค้างนานสุด</span>
+                <span style={{ fontWeight: 700, color: bandOf(selected) === 'green' ? undefined : PICK_AGE_COLOR[bandOf(selected)] }}>{orderAgeMinutes(selected) === null ? 'ไม่มี (เป็น Order Consolidate ทั้งหมด)' : mmss(orderAgeMinutes(selected)! * 60)}</span>
+                <span style={{ color: 'var(--color-text-secondary)' }}>เข้ารับงานวันนี้</span>
+                <span>{selected.roundsToday.toLocaleString()} รอบ</span>
+              </div>
+              <ModalFooter>
+                {canManage && (
+                  <button type="button" className="modal-footer-btn btn-danger-outline" onClick={openUnassignView}>
+                    ยกเลิกมอบหมาย Order
+                  </button>
+                )}
+                {canManage && (
+                  <button type="button" className="modal-footer-btn btn-primary" onClick={() => setView('message')}>
+                    ส่งข้อความ
+                  </button>
+                )}
+                <button type="button" className="modal-footer-btn btn-secondary" onClick={closeModal}>
+                  ย้อนกลับ
+                </button>
+              </ModalFooter>
+            </>
           )}
-          <ModalFooter>
-            <button type="button" className="modal-footer-btn btn-secondary" onClick={() => setSelected(null)}>
-              Close
-            </button>
-            {canMessage && (
-              <button type="submit" className="modal-footer-btn btn-primary" style={{ minWidth: 150, border: 0 }} disabled={!message.trim() || busy}>
-                {busy && <Spinner />}
-                ส่งข้อความ
-              </button>
-            )}
-          </ModalFooter>
+
+          {view === 'message' && (
+            <>
+              <div style={{ padding: '12px 24px 0' }}>
+                <div style={{ fontSize: 12.5, marginBottom: 8, color: 'var(--color-text-secondary)' }}>ส่งข้อความถึงจอ Handheld ของ Picker คนนี้ (ขึ้นภายในประมาณ 10-15 วินาที)</div>
+                <textarea
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="เช่น ติดปัญหาอะไรหรือเปล่าครับ แจ้งเราด้วย"
+                  maxLength={500}
+                  autoFocus
+                  style={{ width: '100%', minHeight: 64, border: '1px solid var(--color-border)', borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontFamily: 'inherit' }}
+                />
+                {error && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-danger)' }}>{error}</div>}
+              </div>
+              <ModalFooter>
+                <button type="button" className="modal-footer-btn btn-secondary" onClick={() => setView('menu')}>
+                  ← กลับ
+                </button>
+                <button type="submit" className="modal-footer-btn btn-primary" style={{ minWidth: 150, border: 0 }} disabled={!message.trim() || busy}>
+                  {busy && <Spinner />}
+                  ส่งข้อความ
+                </button>
+              </ModalFooter>
+            </>
+          )}
+
+          {view === 'unassign' && (
+            <>
+              <div style={{ padding: '12px 24px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>Order จะกลับไปเป็น &quot;รอมอบหมายงาน&quot; ให้คนอื่น Assign ใหม่ได้ ไม่นับเป็นรอบงานของ Picker คนนี้</div>
+                {error && <div style={{ fontSize: 12, color: 'var(--color-danger)' }}>{error}</div>}
+                {ordersLoading && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--color-text-secondary)' }}>
+                    <Spinner /> กำลังโหลด…
+                  </div>
+                )}
+                {!ordersLoading && orders && orders.length > 0 && (
+                  <button type="button" className="btn btn-danger" style={{ height: 42 }} disabled={busy || isRefreshing} onClick={unassignAll}>
+                    {(busy || isRefreshing) && <Spinner />}
+                    ยกเลิกทั้งหมด ({orders.length})
+                  </button>
+                )}
+                {!ordersLoading && orders && orders.length === 0 && <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>ไม่มี Order ค้างอยู่แล้ว</div>}
+                {!ordersLoading && orders && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+                    {orders.map((o) => (
+                      <div key={o.order_id} style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--color-border)', borderRadius: 8, padding: '8px 10px' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>{o.order_no}</div>
+                          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                            {o.store_code} · {o.planned_pieces.toLocaleString()} ชิ้น
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy || isRefreshing || unassigningId === o.order_id} onClick={() => unassignOne(o.order_id)} title="ยกเลิกมอบหมาย Order นี้">
+                          {unassigningId === o.order_id ? <Spinner /> : '🗑'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <ModalFooter>
+                <button type="button" className="modal-footer-btn btn-secondary" onClick={() => setView('menu')}>
+                  ← กลับ
+                </button>
+                <button type="button" className="modal-footer-btn btn-secondary" onClick={closeModal}>
+                  ปิด
+                </button>
+              </ModalFooter>
+            </>
+          )}
         </Modal>
       )}
     </div>

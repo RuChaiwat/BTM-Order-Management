@@ -38,8 +38,10 @@ export async function getProductivityData(db: SupabaseClient, warehouseCode: str
     getActiveConfig(db, ['picker_productivity.target_pcs_per_hour']),
     // "Round" = how many times a picker was handed a fresh batch of work today (Admin confirmed
     // the assignment, i.e. assigned_time is set) -- independent of whether they've completed any
-    // of it yet, unlike the completedRows-driven stats below.
-    db.from('assignment_batches').select('picker_id').eq('warehouse_code', warehouseCode).not('picker_id', 'is', null).gte('assigned_time', sinceIso).lt('assigned_time', untilIso).then(unwrap),
+    // of it yet, unlike the completedRows-driven stats below. Excludes a batch cancelled (all its
+    // orders unassigned -- manually or by the stale-assignment cron, src/lib/orderUnassign.ts)
+    // before the picker ever got to do any real work on it.
+    db.from('assignment_batches').select('picker_id').eq('warehouse_code', warehouseCode).not('picker_id', 'is', null).neq('status', 'cancelled').gte('assigned_time', sinceIso).lt('assigned_time', untilIso).then(unwrap),
   ])
   const targetPcsPerHour = Number(cfg.value('picker_productivity.target_pcs_per_hour') ?? 4500)
   const employmentTypeLabel = new Map(employmentTypeRows.map((t) => [t.type_code, t.label_en]))

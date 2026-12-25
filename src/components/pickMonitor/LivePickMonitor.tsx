@@ -262,12 +262,12 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                   ย้อนกลับ
                 </button>
                 {canManage && (
-                  <button type="button" className="modal-footer-btn btn-primary" onClick={openUnassignView}>
+                  <button type="button" className="modal-footer-btn btn-primary" style={{ border: 0 }} onClick={openUnassignView}>
                     ยกเลิกมอบหมาย Order
                   </button>
                 )}
                 {canManage && (
-                  <button type="button" className="modal-footer-btn btn-success" onClick={() => setView('message')}>
+                  <button type="button" className="modal-footer-btn btn-success" style={{ border: 0 }} onClick={() => setView('message')}>
                     ส่งข้อความ
                   </button>
                 )}

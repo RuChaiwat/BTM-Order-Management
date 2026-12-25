@@ -18,6 +18,15 @@ function mmss(totalSeconds: number) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
+/** Same trash icon as Cancel Order's own row action (src/components/orderPool/CancelOrderPanel.tsx). */
+function TrashIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+    </svg>
+  )
+}
+
 type Filter = 'all' | PickAgeBand
 type MonitorView = 'menu' | 'message' | 'unassign'
 interface PickerOrder {
@@ -328,9 +337,15 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                             {o.store_code} · {o.planned_pieces.toLocaleString()} ชิ้น
                           </div>
                         </div>
-                        <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy || isRefreshing || unassigningId === o.order_id} onClick={() => unassignOne(o.order_id)}>
-                          {unassigningId === o.order_id && <Spinner />}
-                          ลบ
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline btn-sm"
+                          disabled={busy || isRefreshing || unassigningId === o.order_id}
+                          onClick={() => unassignOne(o.order_id)}
+                          title={`ยกเลิกมอบหมาย Order ${o.order_no}`}
+                          aria-label={`ยกเลิกมอบหมาย Order ${o.order_no}`}
+                        >
+                          {unassigningId === o.order_id ? <Spinner /> : <TrashIcon />}
                         </button>
                       </div>
                     ))}

@@ -262,12 +262,12 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                   ย้อนกลับ
                 </button>
                 {canManage && (
-                  <button type="button" className="modal-footer-btn btn-secondary" onClick={openUnassignView}>
+                  <button type="button" className="modal-footer-btn btn-primary" onClick={openUnassignView}>
                     ยกเลิกมอบหมาย Order
                   </button>
                 )}
                 {canManage && (
-                  <button type="button" className="modal-footer-btn btn-primary" onClick={() => setView('message')}>
+                  <button type="button" className="modal-footer-btn btn-success" onClick={() => setView('message')}>
                     ส่งข้อความ
                   </button>
                 )}
@@ -293,7 +293,7 @@ export function LivePickMonitor({ checkins, ageThresholds, canManage }: { checki
                 <button type="button" className="modal-footer-btn btn-secondary" onClick={() => setView('menu')}>
                   ← กลับ
                 </button>
-                <button type="submit" className="modal-footer-btn btn-primary" style={{ minWidth: 150, border: 0 }} disabled={!message.trim() || busy}>
+                <button type="submit" className="modal-footer-btn btn-success" style={{ minWidth: 150, border: 0 }} disabled={!message.trim() || busy}>
                   {busy && <Spinner />}
                   ส่งข้อความ
                 </button>

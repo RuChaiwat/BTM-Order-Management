@@ -23,8 +23,9 @@ export interface OperationsDashboardProps {
     workdayEndHour: number
     pickDefaultRate: number
     packDefaultRate: number
-    /** Roster ceiling to compare "people needed" against (Pick has no station-style hard cap, but
-     * this still warns when the forecast calls for more than the warehouse has on its books). */
+    /** Distinct pickers actually assigned work today (0 if nobody yet) to compare "people needed"
+     * against -- Pick has no station-style hard cap, but this still warns when the forecast calls
+     * for more than are actually working today. */
     totalActivePickers: number
     /** Configured Pack Station count -- a hard ceiling, since a Station can't be added mid-day. */
     totalStations: number
@@ -355,7 +356,7 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
                     ขาด {(pickNeeded - p.capacity.totalActivePickers).toLocaleString()} คน
                   </span>
                 )}
-                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2 }}>มี Picker Active อยู่ {p.capacity.totalActivePickers.toLocaleString()} คน</div>
+                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2 }}>มี Picker ที่ Assign งานวันนี้แล้ว {p.capacity.totalActivePickers.toLocaleString()} คน</div>
               </td>
             </tr>
             <tr>
@@ -387,7 +388,7 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
         </table>
         {pickShort && pickNeeded !== null && (
           <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 8, background: 'var(--color-danger-bg)', color: 'var(--color-danger-dark)', fontSize: 12.5, fontWeight: 600 }}>
-            ⚠ Pick ขาดกำลังคน ต้องใช้ {pickNeeded.toLocaleString()} คนแต่มี Picker Active เพียง {p.capacity.totalActivePickers.toLocaleString()} คน — งานจะเสร็จไม่ทันภายใน {String(p.capacity.workdayEndHour).padStart(2, '0')}:00 ด้วยจำนวนคนปัจจุบัน
+            ⚠ Pick ขาดกำลังคน ต้องใช้ {pickNeeded.toLocaleString()} คนแต่มี Picker ที่ Assign งานวันนี้แล้วเพียง {p.capacity.totalActivePickers.toLocaleString()} คน — งานจะเสร็จไม่ทันภายใน {String(p.capacity.workdayEndHour).padStart(2, '0')}:00 ด้วยจำนวนคนปัจจุบัน
           </div>
         )}
         {packShort && packNeeded !== null && (

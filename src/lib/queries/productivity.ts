@@ -149,9 +149,11 @@ export async function getProductivityData(db: SupabaseClient, warehouseCode: str
     pickerRows,
     topAboveTarget,
     bottomPerformers,
-    // Roster size (Configuration > Picker Management), independent of who actually worked today --
-    // Operations Dashboard's Capacity and forecast compares headcount needed against this.
-    totalActivePickers: pickers.length,
+    // Distinct pickers actually handed an assignment today (same source as each picker's "rounds"
+    // above) -- NOT the Picker Management roster count, which includes pickers not working today
+    // at all. 0 when nobody has been assigned yet today. Operations Dashboard's Capacity and
+    // forecast compares headcount needed against this.
+    totalActivePickers: roundsByPicker.size,
     kpis: {
       completedOrders: completedRows.length,
       totalPieces,

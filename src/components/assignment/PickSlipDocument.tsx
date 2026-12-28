@@ -32,10 +32,20 @@ export function PickSlipDocument({ slips }: { slips: PickSlipRow[] }) {
       {slips.length === 0 && <div className="no-print">ไม่พบ Order ของงานที่มอบหมายนี้</div>}
       {slips.map((s, i) => (
         <div className="pick-slip" key={s.orderId}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 20, fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3 }}>Picking Slip</div>
-            <div style={{ fontSize: 12, color: '#4B5563', marginTop: 2 }}>
-              Order {i + 1} of {slips.length}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ display: 'inline-block' }}>
+                <span style={{ fontSize: 20, fontWeight: 800, borderBottom: '1.5px solid #0a0a0a', paddingBottom: 2 }}>Picking Slip</span>
+              </div>
+              <div style={{ fontSize: 12, color: '#4B5563', fontWeight: 400, marginTop: 4 }}>
+                Order {i + 1} of {slips.length}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ display: 'inline-block' }}>
+                <span style={{ fontSize: 20, fontWeight: 800, borderBottom: '1.5px solid #0a0a0a', paddingBottom: 2 }}>{s.storeCode}</span>
+              </div>
+              <div style={{ fontSize: 12, color: '#4B5563', fontWeight: 400, marginTop: 4 }}>TO STORE</div>
             </div>
           </div>
 
@@ -53,28 +63,18 @@ export function PickSlipDocument({ slips }: { slips: PickSlipRow[] }) {
             <span className="pick-slip-label">Refer&nbsp;:</span>
             <span className="pick-slip-value">{s.orderNo}</span>
           </div>
-
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="pick-slip-row">
-                <span className="pick-slip-label">Zone&nbsp;:</span>
-                <span className="pick-slip-value">{s.zones.join(', ') || '—'}</span>
-              </div>
-              <div className="pick-slip-row">
-                <span className="pick-slip-label">SKU&nbsp;:</span>
-                <span className="pick-slip-value">{s.uniqueSkuCount}</span>
-              </div>
-              <div className="pick-slip-row">
-                <span className="pick-slip-label">QTY&nbsp;:</span>
-                <span className="pick-slip-value">{s.plannedPieces}</span>
-              </div>
-            </div>
-            <div style={{ flex: '0 0 auto', border: '2px solid #0a0a0a', borderRadius: 6, padding: '6px 10px', textAlign: 'center' }}>
-              <div style={{ fontSize: 9, fontWeight: 700, color: '#4B5563', letterSpacing: 0.5 }}>TO STORE</div>
-              <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1 }}>{s.storeCode}</div>
-            </div>
+          <div className="pick-slip-row">
+            <span className="pick-slip-label">Zone&nbsp;:</span>
+            <span className="pick-slip-value">{s.zones.join(', ') || '—'}</span>
           </div>
-
+          <div className="pick-slip-row">
+            <span className="pick-slip-label">SKU&nbsp;:</span>
+            <span className="pick-slip-value">{s.uniqueSkuCount}</span>
+          </div>
+          <div className="pick-slip-row">
+            <span className="pick-slip-label">QTY&nbsp;:</span>
+            <span className="pick-slip-value">{s.plannedPieces}</span>
+          </div>
           <div className="pick-slip-row">
             <span className="pick-slip-label">Picker&nbsp;:</span>
             <span className="pick-slip-value">{s.pickerName}</span>

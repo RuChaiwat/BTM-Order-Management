@@ -67,6 +67,7 @@ export const CONFIG_CATEGORIES: ConfigCategoryMeta[] = [
   { id: 'packing', labelEn: 'Packing', labelTh: 'งานแพ็กสินค้า' },
   { id: 'picking_checkin', labelEn: 'Pick Check-in', labelTh: 'Check-in งานหยิบ' },
   { id: 'handheld', labelEn: 'Handheld', labelTh: 'เครื่อง Handheld' },
+  { id: 'capacity_forecast', labelEn: 'Capacity Forecast', labelTh: 'พยากรณ์กำลังคน' },
 ]
 
 /** Pick Check-in: shortest time (minutes) allowed between Check-in and closing (Completed /
@@ -120,6 +121,18 @@ export const AUTO_REFRESH_KEYS = {
  * setting (scope 'global'), not per user -- read by app/(app)/assignment/page.tsx. */
 export const WORK_ASSIGNMENT_PRINT_KEY = 'work_assignment.print_document'
 export type WorkAssignmentPrintDocument = 'pick_slip' | 'pick_sheet'
+
+/** Capacity and forecast (Operations Dashboard): clock hour (Bangkok time, 0-23) the workday ends
+ * -- "hours remaining" for the headcount forecast counts down to this. */
+export const CAPACITY_FORECAST_END_HOUR_KEY = 'capacity_forecast.workday_end_hour'
+export const CAPACITY_FORECAST_END_HOUR_DEFAULT = 18
+/** Standard per-person rate (pieces/person/hour) used until today's own actual rate has at least
+ * 60 minutes of real work behind it, then the actual rate takes over -- same today's-actual-rate
+ * figures already shown as "AVG PCS / HOUR" above. */
+export const CAPACITY_FORECAST_PICK_RATE_KEY = 'capacity_forecast.pick_rate_per_person'
+export const CAPACITY_FORECAST_PICK_RATE_DEFAULT = 200
+export const CAPACITY_FORECAST_PACK_RATE_KEY = 'capacity_forecast.pack_rate_per_person'
+export const CAPACITY_FORECAST_PACK_RATE_DEFAULT = 250
 
 export const CONFIG_FIELDS: ConfigFieldMeta[] = [
   {
@@ -572,6 +585,45 @@ export const CONFIG_FIELDS: ConfigFieldMeta[] = [
     min: 1,
     max: 60,
     defaultValue: '1',
+  },
+  {
+    key: CAPACITY_FORECAST_END_HOUR_KEY,
+    category: 'capacity_forecast',
+    labelEn: 'Workday ends at',
+    labelTh: 'เวลาสิ้นสุดวันทำงาน',
+    descriptionEn: 'Clock hour (24h, Bangkok time) the Operations Dashboard counts down to for "people needed to finish today".',
+    descriptionTh: 'ชั่วโมงตามเวลาประเทศไทย (24 ชม.) ที่หน้า Operations Dashboard ใช้นับถอยหลัง เพื่อคำนวณ "คนที่ต้องใช้ให้เสร็จภายในวันนี้"',
+    kind: 'integer',
+    unit: 'นาฬิกา',
+    min: 0,
+    max: 23,
+    defaultValue: String(CAPACITY_FORECAST_END_HOUR_DEFAULT),
+  },
+  {
+    key: CAPACITY_FORECAST_PICK_RATE_KEY,
+    category: 'capacity_forecast',
+    labelEn: 'Standard picking rate',
+    labelTh: 'อัตราหยิบมาตรฐานต่อคน',
+    descriptionEn: 'Pieces per picker per hour used for the headcount forecast until today has enough of its own actual data, then the actual rate takes over.',
+    descriptionTh: 'จำนวนชิ้นต่อ Picker ต่อชั่วโมง ใช้คำนวณคนที่ต้องใช้ จนกว่าวันนี้จะมีข้อมูลจริงมากพอ จากนั้นจะใช้อัตราจริงแทน',
+    kind: 'integer',
+    unit: 'ชิ้น/คน/ชม.',
+    min: 1,
+    step: 10,
+    defaultValue: String(CAPACITY_FORECAST_PICK_RATE_DEFAULT),
+  },
+  {
+    key: CAPACITY_FORECAST_PACK_RATE_KEY,
+    category: 'capacity_forecast',
+    labelEn: 'Standard packing rate',
+    labelTh: 'อัตราแพ็กมาตรฐานต่อคน',
+    descriptionEn: 'Pieces per packer per hour used for the headcount forecast until today has enough of its own actual data, then the actual rate takes over.',
+    descriptionTh: 'จำนวนชิ้นต่อพนักงานแพ็กต่อชั่วโมง ใช้คำนวณคนที่ต้องใช้ จนกว่าวันนี้จะมีข้อมูลจริงมากพอ จากนั้นจะใช้อัตราจริงแทน',
+    kind: 'integer',
+    unit: 'ชิ้น/คน/ชม.',
+    min: 1,
+    step: 10,
+    defaultValue: String(CAPACITY_FORECAST_PACK_RATE_DEFAULT),
   },
 ]
 

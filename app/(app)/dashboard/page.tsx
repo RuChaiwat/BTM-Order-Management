@@ -13,8 +13,16 @@ import { bangkokDateKey } from '@/lib/formatDate'
 import { redirect } from 'next/navigation'
 import { requireMenuAccess } from '@/lib/pageAccess'
 import { canAccessMenuItem } from '@/lib/roles'
-import { getRefreshIntervalMs } from '@/lib/queries/config'
-import { AUTO_REFRESH_KEYS } from '@/lib/configCatalog'
+import { getActiveConfig, getRefreshIntervalMs } from '@/lib/queries/config'
+import {
+  AUTO_REFRESH_KEYS,
+  CAPACITY_FORECAST_END_HOUR_KEY,
+  CAPACITY_FORECAST_END_HOUR_DEFAULT,
+  CAPACITY_FORECAST_PICK_RATE_KEY,
+  CAPACITY_FORECAST_PICK_RATE_DEFAULT,
+  CAPACITY_FORECAST_PACK_RATE_KEY,
+  CAPACITY_FORECAST_PACK_RATE_DEFAULT,
+} from '@/lib/configCatalog'
 
 // Every read here goes through supabase-js, which calls the global fetch() -- Next.js 14 caches
 // fetch() results by default (force-cache) INDEPENDENT of whether the route renders per-request,
@@ -31,7 +39,7 @@ export default async function OperationsDashboardPage() {
   const admin = createAdminClient()
   const warehouseCode = user.warehouse_code ?? 'DC002'
   const todayKey = bangkokDateKey(new Date()) ?? new Date().toISOString().slice(0, 10)
-  const [pick, refreshMs, pack, monitor, packSettings, packProd, pickProd, pending, verifyQueue, issueList] = await Promise.all([
+  const [pick, refreshMs, pack, monitor, packSettings, packProd, pickProd, pending, verifyQueue, issueList, capacityCfg] = await Promise.all([
     getDashboardData(admin, warehouseCode),
     getRefreshIntervalMs(admin, AUTO_REFRESH_KEYS.operationsDashboard),
     getPackingDashboardData(admin, warehouseCode),
@@ -43,6 +51,7 @@ export default async function OperationsDashboardPage() {
     getPackVerifyQueue(admin, warehouseCode),
     // resolvedSince = now -> open/investigating issues only
     getPackIssueList(admin, warehouseCode, new Date().toISOString()),
+    getActiveConfig(admin, [CAPACITY_FORECAST_END_HOUR_KEY, CAPACITY_FORECAST_PICK_RATE_KEY, CAPACITY_FORECAST_PACK_RATE_KEY]),
   ])
   const nowMs = Date.now()
   const minsSince = (iso: string) => Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 60000))
@@ -85,10 +94,17 @@ export default async function OperationsDashboardPage() {
       <OperationsDashboardBoard
         pick={pick}
         pack={pack}
-        pickAvg={{ rate: pickProd.kpis.avgPcsPerHour, target: pickProd.targetPcsPerHour }}
-        packAvg={{ rate: packProd.totals.pcsPerHour, target: packSettings.targetPcsPerHour }}
+        pickAvg={{ rate: pickProd.kpis.avgPcsPerHour, target: pickProd.targetPcsPerHour, minutes: pickProd.kpis.avgPcsPerHourMinutes }}
+        packAvg={{ rate: packProd.totals.pcsPerHour, target: packSettings.targetPcsPerHour, minutes: packProd.totals.seconds / 60 }}
         activeStations={new Set(monitor.live.map((s) => s.station_code)).size}
         idleStations={monitor.idleStations.length}
+        capacity={{
+          workdayEndHour: Number(capacityCfg.value(CAPACITY_FORECAST_END_HOUR_KEY) ?? CAPACITY_FORECAST_END_HOUR_DEFAULT),
+          pickDefaultRate: Number(capacityCfg.value(CAPACITY_FORECAST_PICK_RATE_KEY) ?? CAPACITY_FORECAST_PICK_RATE_DEFAULT),
+          packDefaultRate: Number(capacityCfg.value(CAPACITY_FORECAST_PACK_RATE_KEY) ?? CAPACITY_FORECAST_PACK_RATE_DEFAULT),
+          totalActivePickers: pickProd.totalActivePickers,
+          totalStations: monitor.totalStations,
+        }}
         packingMinutes={monitor.live.map((s) => minsSince(s.timer_from))}
         packBands={{ yellowMinutes: packSettings.yellowMinutes, redMinutes: packSettings.redMinutes }}
         pending={{

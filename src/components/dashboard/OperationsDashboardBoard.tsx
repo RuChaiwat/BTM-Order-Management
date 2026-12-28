@@ -7,16 +7,28 @@ import { PICK_STAGES, PICK_STAGE_META } from '../../lib/pickBacklog'
 import { BACKLOG_META, BACKLOG_STATUSES } from '../../lib/packBacklog'
 import type { getDashboardData } from '../../lib/queries/dashboard'
 import type { getPackingDashboardData } from '../../lib/queries/packing'
-import type { Throughput } from '../../lib/throughput'
 
 export interface OperationsDashboardProps {
   pick: Awaited<ReturnType<typeof getDashboardData>>
   pack: Awaited<ReturnType<typeof getPackingDashboardData>>
-  /** Same figures as Productivity & SLA / Packing Productivity's AVG PCS / HOUR. */
-  pickAvg: { rate: number | null; target: number }
-  packAvg: { rate: number | null; target: number }
+  /** Same figures as Productivity & SLA / Packing Productivity's AVG PCS / HOUR. `minutes` is how
+   * much of today's own work that rate is based on -- Capacity and forecast only trusts it once
+   * this reaches 60 (otherwise it falls back to capacity.pickDefaultRate/packDefaultRate). */
+  pickAvg: { rate: number | null; target: number; minutes: number }
+  packAvg: { rate: number | null; target: number; minutes: number }
   activeStations: number
   idleStations: number
+  /** Capacity and forecast's headcount-needed inputs (Configuration > Capacity Forecast). */
+  capacity: {
+    workdayEndHour: number
+    pickDefaultRate: number
+    packDefaultRate: number
+    /** Roster ceiling to compare "people needed" against (Pick has no station-style hard cap, but
+     * this still warns when the forecast calls for more than the warehouse has on its books). */
+    totalActivePickers: number
+    /** Configured Pack Station count -- a hard ceiling, since a Station can't be added mid-day. */
+    totalStations: number
+  }
   /** Minutes each order currently being packed has been open (one per live pack session). */
   packingMinutes: number[]
   packBands: { yellowMinutes: number; redMinutes: number }
@@ -121,23 +133,28 @@ function ActionBox({
   )
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })
+const MIN_ACTUAL_RATE_MINUTES = 60
 
-/** Forecast for one side: remaining pieces / average rate (today's, or the last working day's
- * until today has run 60 minutes -- see src/lib/throughput.ts). */
-function forecast(remaining: number, tp: Throughput, nowMs: number) {
-  // Where the rate came from, shown under it.
-  let basis = 'ยังไม่มีข้อมูลย้อนหลัง'
-  if (tp.source === 'today' && tp.todayFirstAt) basis = `เฉลี่ยวันนี้ ตั้งแต่ ${clock(new Date(tp.todayFirstAt).getTime())} น.`
-  else if (tp.source === 'prev' && tp.date) {
-    const [, m, d] = tp.date.split('-')
-    const why = tp.todayFirstAt ? `วันนี้ทำงานยังไม่ครบ 60 นาที (อีก ${Math.max(1, Math.ceil(60 - (nowMs - new Date(tp.todayFirstAt).getTime()) / 60000))} นาที)` : 'วันนี้ยังไม่มีงานเสร็จ'
-    basis = `เฉลี่ยวันที่ ${d}/${m} · ${why}`
-  }
-  if (remaining <= 0) return { rate: tp.rate, basis, text: 'ไม่มีงานค้าง', color: C.green }
-  if (!tp.rate) return { rate: tp.rate, basis, text: 'ยังคำนวณไม่ได้', color: undefined }
-  const mins = (remaining / tp.rate) * 60
-  return { rate: tp.rate, basis, text: mins >= 1440 ? `~${hm(mins)}` : `~${hm(mins)} · เสร็จประมาณ ${clock(nowMs + mins * 60000)} น.`, color: undefined }
+/** Per-person rate to drive the headcount forecast: today's own actual rate once it has at least
+ * an hour of real work behind it, otherwise the configured standard rate. */
+function effectiveRate(avg: { rate: number | null; minutes: number }, defaultRate: number) {
+  if (avg.rate !== null && avg.rate > 0 && avg.minutes >= MIN_ACTUAL_RATE_MINUTES) return { rate: avg.rate, isActual: true }
+  return { rate: defaultRate, isActual: false }
+}
+
+/** Hours left today (Bangkok time) until the configured workday end hour -- Thailand has no DST,
+ * so the fixed +07:00 offset is always correct (same convention as bangkokDayRange). */
+function hoursRemainingToday(todayKey: string, endHour: number, nowMs: number) {
+  const endMs = new Date(`${todayKey}T${String(endHour).padStart(2, '0')}:00:00+07:00`).getTime()
+  return Math.max(0, (endMs - nowMs) / 3600000)
+}
+
+/** How many people (at `rate` pieces/person/hour) are needed to clear `remaining` pieces within
+ * `hours` hours. null = can't be computed (no hours left today, or no usable rate yet). */
+function headcountNeeded(remaining: number, rate: number, hours: number): number | null {
+  if (remaining <= 0) return 0
+  if (hours <= 0 || rate <= 0) return null
+  return Math.ceil(remaining / (rate * hours))
 }
 
 export function OperationsDashboardBoard(p: OperationsDashboardProps) {
@@ -150,9 +167,17 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
   // Forecast: work left for pickers / packers themselves (Admin's confirm steps are not counted).
   const pickRemaining = pick.pickBacklogTotal.byStage.waiting.pieces + pick.pickBacklogTotal.byStage.picking.pieces
   const packRemaining = bs.pending.pieces + bs.packing.pieces
-  const pickFc = forecast(pickRemaining, pick.pickThroughput, p.nowMs)
-  const packFc = forecast(packRemaining, pack.throughput, p.nowMs)
-  const packSlower = pickFc.rate !== null && packFc.rate !== null && pickFc.rate > packFc.rate ? pickFc.rate - packFc.rate : 0
+  const pickRate = effectiveRate(p.pickAvg, p.capacity.pickDefaultRate)
+  const packRate = effectiveRate(p.packAvg, p.capacity.packDefaultRate)
+  const hoursLeft = hoursRemainingToday(p.todayKey, p.capacity.workdayEndHour, p.nowMs)
+  const pickNeeded = headcountNeeded(pickRemaining, pickRate.rate, hoursLeft)
+  const packNeeded = headcountNeeded(packRemaining, packRate.rate, hoursLeft)
+  const pickShort = pickNeeded !== null && pickNeeded > p.capacity.totalActivePickers
+  const packShort = packNeeded !== null && packNeeded > p.capacity.totalStations
+  // Team-level rate comparison (unrelated to per-person headcount above) -- still flags when Pack
+  // is falling behind Pick's current pace, same as before.
+  const packSlower =
+    pick.pickThroughput.rate !== null && pack.throughput.rate !== null && pick.pickThroughput.rate > pack.throughput.rate ? pick.pickThroughput.rate - pack.throughput.rate : 0
 
   const t = pick.pickThresholds
   const { yellowMinutes: Y, redMinutes: R } = p.packBands
@@ -282,22 +307,29 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
       </div>
 
       {/* 5. Capacity and forecast */}
-      <Section title="Capacity and forecast" subtitle="คาดว่าจะเคลียร์งานคงค้างเสร็จเมื่อไร · อ้างอิงอัตราเฉลี่ยของวันนี้">
+      <Section
+        title="Capacity and forecast"
+        subtitle={`คนที่ต้องใช้ให้เสร็จงานภายในวันนี้ (ถึง ${String(p.capacity.workdayEndHour).padStart(2, '0')}:00 น.) · อัตราอ้างอิงจากข้อมูลจริงวันนี้ หรือค่ามาตรฐานหากยังไม่มีข้อมูลพอ`}
+      >
         <table className="table" style={{ tableLayout: 'fixed', width: '100%', fontSize: 13 }}>
           <colgroup>
-            <col style={{ width: '10%' }} />
-            <col style={{ width: '22%' }} />
-            <col style={{ width: '20%' }} />
-            <col style={{ width: '14%' }} />
-            <col style={{ width: '34%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '15%' }} />
+            <col style={{ width: '38%' }} />
           </colgroup>
           <thead>
             <tr>
               <th />
               <th>งานที่เหลือ (ชิ้น)</th>
-              <th>อัตราทำได้ (ชิ้น/ชม.)</th>
-              <th>คน / Station</th>
-              <th>คาดว่าเสร็จ</th>
+              <th>อัตรา (ชิ้น/คน/ชม.)</th>
+              <th>
+                ชั่วโมงที่เหลือ
+                <br />
+                (ถึง {String(p.capacity.workdayEndHour).padStart(2, '0')}:00)
+              </th>
+              <th>คนที่ต้องใช้ให้เสร็จทัน</th>
             </tr>
           </thead>
           <tbody>
@@ -308,11 +340,23 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
                 <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>รอหยิบ + กำลังหยิบ</div>
               </td>
               <td>
-                <b>{pickFc.rate?.toLocaleString() ?? '—'}</b>
-                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{pickFc.basis}</div>
+                <b>{pickRate.rate.toLocaleString()}</b>
+                <div>
+                  <span className={`badge ${pickRate.isActual ? 'badge-success' : 'badge-neutral'}`}>{pickRate.isActual ? 'จากข้อมูลจริงวันนี้' : 'ค่ามาตรฐาน'}</span>
+                </div>
               </td>
-              <td>{k.activePickers.toLocaleString()} คน</td>
-              <td style={{ fontWeight: 700, color: pickFc.color }}>{pickFc.text}</td>
+              <td>
+                <b>{hoursLeft.toFixed(1)}</b> ชม.
+              </td>
+              <td>
+                <span style={{ fontWeight: 700, fontSize: 15, color: pickShort ? C.red : C.green }}>{pickNeeded !== null ? `${pickNeeded.toLocaleString()} คน` : '—'}</span>
+                {pickShort && pickNeeded !== null && (
+                  <span className="badge badge-danger" style={{ marginLeft: 6 }}>
+                    ขาด {(pickNeeded - p.capacity.totalActivePickers).toLocaleString()} คน
+                  </span>
+                )}
+                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2 }}>มี Picker Active อยู่ {p.capacity.totalActivePickers.toLocaleString()} คน</div>
+              </td>
             </tr>
             <tr>
               <td style={{ fontWeight: 700 }}>Pack</td>
@@ -321,22 +365,41 @@ export function OperationsDashboardBoard(p: OperationsDashboardProps) {
                 <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>รอแพ็ก + กำลังแพ็ก</div>
               </td>
               <td>
-                <b>{packFc.rate?.toLocaleString() ?? '—'}</b>
-                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{packFc.basis}</div>
+                <b>{packRate.rate.toLocaleString()}</b>
+                <div>
+                  <span className={`badge ${packRate.isActual ? 'badge-success' : 'badge-neutral'}`}>{packRate.isActual ? 'จากข้อมูลจริงวันนี้' : 'ค่ามาตรฐาน'}</span>
+                </div>
               </td>
-              <td>{p.activeStations.toLocaleString()} Station</td>
-              <td style={{ fontWeight: 700, color: packFc.color }}>{packFc.text}</td>
+              <td>
+                <b>{hoursLeft.toFixed(1)}</b> ชม.
+              </td>
+              <td>
+                <span style={{ fontWeight: 700, fontSize: 15, color: packShort ? C.red : C.green }}>{packNeeded !== null ? `${packNeeded.toLocaleString()} คน` : '—'}</span>
+                {packShort && packNeeded !== null && (
+                  <span className="badge badge-danger" style={{ marginLeft: 6 }}>
+                    ขาด {(packNeeded - p.capacity.totalStations).toLocaleString()} Station
+                  </span>
+                )}
+                <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginTop: 2 }}>มี Station พร้อมใช้ {p.capacity.totalStations.toLocaleString()} Station</div>
+              </td>
             </tr>
           </tbody>
         </table>
+        {pickShort && pickNeeded !== null && (
+          <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 8, background: 'var(--color-danger-bg)', color: 'var(--color-danger-dark)', fontSize: 12.5, fontWeight: 600 }}>
+            ⚠ Pick ขาดกำลังคน ต้องใช้ {pickNeeded.toLocaleString()} คนแต่มี Picker Active เพียง {p.capacity.totalActivePickers.toLocaleString()} คน — งานจะเสร็จไม่ทันภายใน {String(p.capacity.workdayEndHour).padStart(2, '0')}:00 ด้วยจำนวนคนปัจจุบัน
+          </div>
+        )}
+        {packShort && packNeeded !== null && (
+          <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 8, background: 'var(--color-danger-bg)', color: 'var(--color-danger-dark)', fontSize: 12.5, fontWeight: 600 }}>
+            ⚠ Pack ขาด Station ต้องใช้ {packNeeded.toLocaleString()} แต่มี Station พร้อมใช้เพียง {p.capacity.totalStations.toLocaleString()} — งานจะเสร็จไม่ทันภายใน {String(p.capacity.workdayEndHour).padStart(2, '0')}:00 ด้วยจำนวน Station ปัจจุบัน (เพิ่ม Station ระหว่างวันไม่ได้)
+          </div>
+        )}
         {packSlower > 0 && (
           <div style={{ marginTop: 10, padding: '8px 12px', borderRadius: 8, background: 'var(--color-warning-bg)', color: 'var(--color-warning-dark)', fontSize: 12.5, fontWeight: 600 }}>
             ⚠ Pack ทำได้ช้ากว่า Pick {packSlower.toLocaleString()} ชิ้น/ชม. · งานรอแพ็กจะเพิ่มขึ้น
           </div>
         )}
-        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-          อัตราทำได้ = ชิ้นที่ทำเสร็จวันนี้ ÷ ชั่วโมงตั้งแต่งานแรกที่เสร็จวันนี้ · ก่อนทำงานครบ 60 นาทีใช้อัตราเฉลี่ยของวันทำงานก่อนหน้า · Pick นับชิ้นตามใบสั่ง · ไม่นับงานรอ Admin ยืนยัน
-        </div>
       </Section>
 
       {/* 6. Picking and packing (in progress, by time) */}

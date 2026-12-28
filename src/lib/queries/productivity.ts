@@ -149,10 +149,16 @@ export async function getProductivityData(db: SupabaseClient, warehouseCode: str
     pickerRows,
     topAboveTarget,
     bottomPerformers,
+    // Roster size (Configuration > Picker Management), independent of who actually worked today --
+    // Operations Dashboard's Capacity and forecast compares headcount needed against this.
+    totalActivePickers: pickers.length,
     kpis: {
       completedOrders: completedRows.length,
       totalPieces,
       avgPcsPerHour: totalRateMinutes > 0 ? Math.round((totalRatePieces / totalRateMinutes) * 60) : null,
+      // Minutes of today's own round-based data behind avgPcsPerHour -- Capacity and forecast only
+      // trusts this rate once it has at least an hour of real work behind it.
+      avgPcsPerHourMinutes: totalRateMinutes,
       slaPct: cycleTimedCount > 0 ? Math.round((onTimeCount / cycleTimedCount) * 1000) / 10 : null,
       shortRatePct: completedRows.length > 0 ? Math.round((shortCount / completedRows.length) * 1000) / 10 : null,
     },

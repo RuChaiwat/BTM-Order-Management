@@ -95,7 +95,9 @@ export async function getLiveMonitorData(db: SupabaseClient, warehouseCode: stri
   }))
   const busyStations = new Set(live.map((s) => s.station_code))
   const idleStations = whStations.filter((s) => !busyStations.has(s.station_code)).map((s) => ({ station_code: s.station_code, name: s.name }))
-  return { live, idleStations }
+  // Configured ceiling (Configuration > Pack Stations) -- Capacity and forecast on Operations
+  // Dashboard compares headcount needed against this (a Station can't be added mid-day).
+  return { live, idleStations, totalStations: whStations.length }
 }
 
 // ---------------------------------------------------------------- Packing Dashboard

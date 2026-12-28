@@ -53,14 +53,28 @@ export function PickSlipDocument({ slips }: { slips: PickSlipRow[] }) {
             <span className="pick-slip-label">Refer&nbsp;:</span>
             <span className="pick-slip-value">{s.orderNo}</span>
           </div>
-          <div className="pick-slip-row">
-            <span className="pick-slip-label">Zone&nbsp;:</span>
-            <span className="pick-slip-value">{s.zones.join(', ') || '—'}</span>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="pick-slip-row">
+                <span className="pick-slip-label">Zone&nbsp;:</span>
+                <span className="pick-slip-value">{s.zones.join(', ') || '—'}</span>
+              </div>
+              <div className="pick-slip-row">
+                <span className="pick-slip-label">SKU&nbsp;:</span>
+                <span className="pick-slip-value">{s.uniqueSkuCount}</span>
+              </div>
+              <div className="pick-slip-row">
+                <span className="pick-slip-label">QTY&nbsp;:</span>
+                <span className="pick-slip-value">{s.plannedPieces}</span>
+              </div>
+            </div>
+            <div style={{ flex: '0 0 auto', border: '2px solid #0a0a0a', borderRadius: 6, padding: '6px 10px', textAlign: 'center' }}>
+              <div style={{ fontSize: 9, fontWeight: 700, color: '#4B5563', letterSpacing: 0.5 }}>TO STORE</div>
+              <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1 }}>{s.storeCode}</div>
+            </div>
           </div>
-          <div className="pick-slip-row">
-            <span className="pick-slip-label">SKU&nbsp;:</span>
-            <span className="pick-slip-value">{s.uniqueSkuCount}</span>
-          </div>
+
           <div className="pick-slip-row">
             <span className="pick-slip-label">Picker&nbsp;:</span>
             <span className="pick-slip-value">{s.pickerName}</span>

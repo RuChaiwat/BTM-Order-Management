@@ -8,6 +8,7 @@ export interface PickSlipRow {
   orderDate: string
   zones: string[]
   uniqueSkuCount: number
+  plannedPieces: number
   warehouseCode: string
   pickerName: string
 }
@@ -30,7 +31,7 @@ export async function getPickSlipData(db: SupabaseClient, orderIds: string[]): P
   if (orderIds.length === 0) return []
 
   const [ordersRes, linesRes] = await Promise.all([
-    db.from('orders').select('order_id, order_no, store_code, original_order_date, warehouse_code, assignment_batch_id').in('order_id', orderIds),
+    db.from('orders').select('order_id, order_no, store_code, original_order_date, warehouse_code, assignment_batch_id, planned_pieces').in('order_id', orderIds),
     db.from('order_lines').select('order_id, zone_code, sku').in('order_id', orderIds),
   ])
   const orders = unwrap(ordersRes)
@@ -73,6 +74,7 @@ export async function getPickSlipData(db: SupabaseClient, orderIds: string[]): P
         orderDate: o.original_order_date,
         zones: [...(zonesByOrder.get(orderId) ?? new Set())].sort(),
         uniqueSkuCount: (skusByOrder.get(orderId) ?? new Set()).size,
+        plannedPieces: o.planned_pieces,
         warehouseCode: o.warehouse_code,
         pickerName: (pickerId && nameByPicker.get(pickerId)) ?? pickerId ?? '—',
       }

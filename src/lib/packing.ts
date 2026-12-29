@@ -93,6 +93,35 @@ export function sessionSeconds(s: { started_at: string; finished_at: string | nu
   return Math.max(0, (new Date(s.finished_at).getTime() - new Date(s.started_at).getTime()) / 1000) + Number(s.carried_seconds ?? 0)
 }
 
+/** Total idle minutes per packer for a day: the gap between finishing one order and scanning the
+ * next, summed across every pair of consecutive sessions (sorted by start time). A packer's very
+ * first session of the day starts no gap (nothing to measure from). Reporting a problem still
+ * ends that session (finished_at is set) -- the gap to whatever the packer scans next is real
+ * idle time from their own point of view, same as a normal finish, so only 'cancelled' sessions
+ * (auto-closed stale/carried-over attempts, never real work) are excluded as boundaries; this is
+ * independent of carried_seconds, which only ever affects a session's own duration, never the gap
+ * between sessions. */
+export function computePackIdleMinutes(sessions: { picker_id: string; started_at: string; finished_at: string | null; result: string | null }[]): Map<string, number> {
+  const byPicker = new Map<string, { started_at: string; finished_at: string }[]>()
+  for (const s of sessions) {
+    if (s.result === 'cancelled' || !s.finished_at) continue
+    if (!byPicker.has(s.picker_id)) byPicker.set(s.picker_id, [])
+    byPicker.get(s.picker_id)!.push({ started_at: s.started_at, finished_at: s.finished_at })
+  }
+  const idleByPicker = new Map<string, number>()
+  for (const [pickerId, list] of byPicker) {
+    if (list.length < 2) continue
+    list.sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime())
+    let total = 0
+    for (let i = 1; i < list.length; i++) {
+      const gapMinutes = (new Date(list[i].started_at).getTime() - new Date(list[i - 1].finished_at).getTime()) / 60000
+      if (gapMinutes > 0) total += gapMinutes
+    }
+    if (total > 0) idleByPicker.set(pickerId, total)
+  }
+  return idleByPicker
+}
+
 /**
  * Timer a new pack session of this order starts from (client rule): when the order's last attempt
  * reported a problem that Admin sent back to pack, the clock continues where it stopped -- the

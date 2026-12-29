@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const target = settings.targetPcsPerHour
 
   const packers = [
-    ['Date', 'Packer ID', 'Packer', 'Orders', 'Pieces (counted)', 'Pack time (min)', 'Pcs/Hour', 'Target Pcs/Hour', '% of target', 'Avg sec/order', 'Issues reported', 'Issue pieces', 'Stations'],
+    ['Date', 'Packer ID', 'Packer', 'Orders', 'Pieces (counted)', 'Pack time (min)', 'Pcs/Hour', 'Target Pcs/Hour', '% of target', 'Avg sec/order', 'Issues reported', 'Issue pieces', 'Stations', 'Idle time (min)'],
     ...data.packers.map((p) => [
       formatDate(date),
       p.picker_id,
@@ -35,6 +35,7 @@ export async function GET(request: Request) {
       p.issuesReported,
       p.issuePieces,
       p.stations.join(', '),
+      p.idleMinutes,
     ]),
   ]
   const stations = [['Station', 'Orders', 'Pieces (counted)', 'Pack time (min)', 'Pcs/Hour', 'Issues reported'], ...data.stations.map((s) => [s.station_code, s.orders, s.pieces, Math.round(s.seconds / 6) / 10, s.pcsPerHour ?? '', s.issuesReported])]

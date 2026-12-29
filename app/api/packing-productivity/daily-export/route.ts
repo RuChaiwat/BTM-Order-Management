@@ -16,8 +16,8 @@ export async function GET() {
   const admin = createAdminClient()
   const rows = await getMonthlyPackingHistory(admin, user.warehouse_code ?? 'DC002')
 
-  const header = ['Date', 'Orders Completed', 'Pieces Completed', 'Avg Pcs/Hour', 'Issues (Order)', 'Issue (Pcs)']
-  const sheetRows = rows.map((r) => [formatDate(r.date), r.orders, r.pieces, r.pcsPerHour ?? '', r.issues, r.issuePieces])
+  const header = ['Date', 'Orders Completed', 'Pieces Completed', 'Avg Pcs/Hour', 'Issues (Order)', 'Issue (Pcs)', 'Idle Time, all packers (min)']
+  const sheetRows = rows.map((r) => [formatDate(r.date), r.orders, r.pieces, r.pcsPerHour ?? '', r.issues, r.issuePieces, r.idleMinutes])
   const buffer = buildXlsxBuffer([{ name: 'Daily Productivity', rows: [header, ...sheetRows] }])
 
   const monthKey = (bangkokDateKey(new Date()) ?? new Date().toISOString().slice(0, 10)).slice(0, 7)

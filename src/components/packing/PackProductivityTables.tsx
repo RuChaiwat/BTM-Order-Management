@@ -47,7 +47,7 @@ const pctColor = (rate: number | null, target: number) => {
 const PACKER_PAGE = 20
 const DAILY_PAGE = 20
 
-type PackerKey = 'name' | 'employmentType' | 'orders' | 'pieces' | 'pcsPerHour' | 'avgSecondsPerOrder' | 'issuesReported'
+type PackerKey = 'name' | 'employmentType' | 'orders' | 'pieces' | 'pcsPerHour' | 'avgSecondsPerOrder' | 'issuesReported' | 'idleMinutes'
 
 /** Same layout as Picking Productivity's Picker Productivity table, plus the search box. */
 export function PackerProductivityTable({ packers, target }: { packers: PackerProductivityRow[]; target: number }) {
@@ -86,13 +86,14 @@ export function PackerProductivityTable({ packers, target }: { packers: PackerPr
       <table className="table" style={{ tableLayout: 'fixed', width: '100%' }}>
         <colgroup>
           <col style={{ width: '4%' }} />
-          <col style={{ width: '24%' }} />
-          <col style={{ width: '13%' }} />
+          <col style={{ width: '21%' }} />
+          <col style={{ width: '10%' }} />
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '10%' }} />
           <col style={{ width: '10%' }} />
           <col style={{ width: '11%' }} />
-          <col style={{ width: '11%' }} />
+          <col style={{ width: '13%' }} />
           <col style={{ width: '12%' }} />
-          <col style={{ width: '15%' }} />
         </colgroup>
         <thead>
           <tr>
@@ -104,6 +105,7 @@ export function PackerProductivityTable({ packers, target }: { packers: PackerPr
             <SortHeader label={<>PIECES<br />COMPLETED</>} sortKey="pieces" sort={sort} onSort={onSort} />
             <SortHeader label={<>AVG<br />/ ORDER</>} sortKey="avgSecondsPerOrder" sort={sort} onSort={onSort} />
             <SortHeader label="ISSUES" sortKey="issuesReported" sort={sort} onSort={onSort} />
+            <SortHeader label={<>IDLE TIME<br />(รวม)</>} sortKey="idleMinutes" sort={sort} onSort={onSort} />
           </tr>
         </thead>
         <tbody>
@@ -122,11 +124,12 @@ export function PackerProductivityTable({ packers, target }: { packers: PackerPr
                 {p.issuesReported}
                 {p.issuePieces > 0 && <div style={{ fontSize: 11 }}>หัก {p.issuePieces} ชิ้น</div>}
               </td>
+              <td>{p.idleMinutes.toLocaleString()} นาที</td>
             </tr>
           ))}
           {pageRows.length === 0 && (
             <tr>
-              <td colSpan={8} style={{ color: 'var(--color-text-secondary)' }}>
+              <td colSpan={9} style={{ color: 'var(--color-text-secondary)' }}>
                 {packers.length ? 'ไม่พบพนักงานที่ค้นหา' : 'ไม่มีงานแพ็กที่ปิดในวันนี้'}
               </td>
             </tr>
@@ -222,7 +225,7 @@ export function PackLeaderboard({ title, subtitle, rows, valueColor, emptyText }
   )
 }
 
-type DailyKey = 'date' | 'orders' | 'pieces' | 'pcsPerHour' | 'issues' | 'issuePieces'
+type DailyKey = 'date' | 'orders' | 'pieces' | 'pcsPerHour' | 'issues' | 'issuePieces' | 'idleMinutes'
 
 /** Month-to-date daily rollup -- same as Picking Productivity's Daily Productivity table. */
 export function DailyPackingHistory({ rows, selectedDate, target }: { rows: DailyPackingSummary[]; selectedDate: string; target: number }) {
@@ -253,6 +256,7 @@ export function DailyPackingHistory({ rows, selectedDate, target }: { rows: Dail
             <SortHeader label={<>AVG<br />PCS/HOUR</>} sortKey="pcsPerHour" sort={sort} onSort={onSort} />
             <SortHeader label={<>ISSUES<br />(ORDER)</>} sortKey="issues" sort={sort} onSort={onSort} />
             <SortHeader label={<>ISSUE<br />(PCS)</>} sortKey="issuePieces" sort={sort} onSort={onSort} />
+            <SortHeader label={<>IDLE TIME<br />(รวมทุกคน)</>} sortKey="idleMinutes" sort={sort} onSort={onSort} />
           </tr>
         </thead>
         <tbody>
@@ -264,11 +268,12 @@ export function DailyPackingHistory({ rows, selectedDate, target }: { rows: Dail
               <td style={{ fontWeight: 700, color: pctColor(r.pcsPerHour, target) }}>{r.pcsPerHour?.toLocaleString() ?? '—'}</td>
               <td style={{ color: r.issues ? 'var(--color-danger)' : undefined }}>{r.issues.toLocaleString()}</td>
               <td>{r.issuePieces.toLocaleString()}</td>
+              <td>{r.idleMinutes.toLocaleString()} นาที</td>
             </tr>
           ))}
           {pageRows.length === 0 && (
             <tr>
-              <td colSpan={6} style={{ color: 'var(--color-text-secondary)' }}>
+              <td colSpan={7} style={{ color: 'var(--color-text-secondary)' }}>
                 ยังไม่มีงานแพ็กที่เสร็จในเดือนนี้
               </td>
             </tr>

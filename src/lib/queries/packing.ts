@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { bangkokDateKey, bangkokDayRange } from '../formatDate'
-import { CREDITED_RESULTS, ISSUE_RESULTS, creditedPieces, sessionSeconds } from '../packing'
+import { CREDITED_RESULTS, ISSUE_RESULTS, computePackIdleMinutes, creditedPieces, sessionSeconds } from '../packing'
 import { BACKLOG_STATUSES, type BacklogStatus } from '../packBacklog'
 import { dailyThroughput } from '../throughput'
 import { fetchAllRows } from './fetchAllRows'
@@ -235,6 +235,9 @@ export interface PackerProductivityRow {
   issuePieces: number
   stations: string[]
   employmentType: string | null
+  /** Total minutes between finishing one order and scanning the next, summed across the whole
+   * day (see computePackIdleMinutes) -- 0 for a packer with only one session today. */
+  idleMinutes: number
 }
 
 export async function getPackingProductivity(db: SupabaseClient, warehouseCode: string, dateKey: string) {
@@ -253,6 +256,10 @@ export async function getPackingProductivity(db: SupabaseClient, warehouseCode: 
   )
   const packerIds = sessions.map((s) => s.picker_id)
   const [names, types] = await Promise.all([pickerNames(db, packerIds), pickerTypes(db, packerIds)])
+  // Sessions already exclude 'cancelled' at the query level, but computePackIdleMinutes is written
+  // to tolerate an unfiltered list too (it re-checks result itself), so this stays correct even if
+  // that filter ever changes.
+  const idleByPicker = computePackIdleMinutes(sessions)
 
   type Acc = { orders: number; pieces: number; seconds: number; issues: number; issuePieces: number; stations: Set<string> }
   const blank = (): Acc => ({ orders: 0, pieces: 0, seconds: 0, issues: 0, issuePieces: 0, stations: new Set() })
@@ -302,16 +309,27 @@ export async function getPackingProductivity(db: SupabaseClient, warehouseCode: 
       issuePieces: a.issuePieces,
       stations: [...a.stations].sort(),
       employmentType: types.get(id) ?? null,
+      idleMinutes: Math.round(idleByPicker.get(id) ?? 0),
     }))
     .sort((a, b) => (b.pcsPerHour ?? -1) - (a.pcsPerHour ?? -1))
   const stations = [...byStation.entries()]
     .map(([code, a]) => ({ station_code: code, orders: a.orders, pieces: a.pieces, seconds: Math.round(a.seconds), pcsPerHour: rate(a), issuesReported: a.issues }))
     .sort((a, b) => a.station_code.localeCompare(b.station_code))
+  const totalIdleMinutes = Math.round([...idleByPicker.values()].reduce((s, m) => s + m, 0))
   return {
     packers,
     stations,
     hourly: hourly.map((h, i) => ({ hour: i, ...h })),
-    totals: { orders: total.orders, pieces: total.pieces, seconds: Math.round(total.seconds), pcsPerHour: rate(total), issues: total.issues, issuePieces: total.issuePieces, packers: byPacker.size },
+    totals: {
+      orders: total.orders,
+      pieces: total.pieces,
+      seconds: Math.round(total.seconds),
+      pcsPerHour: rate(total),
+      issues: total.issues,
+      issuePieces: total.issuePieces,
+      packers: byPacker.size,
+      idleMinutes: totalIdleMinutes,
+    },
   }
 }
 
@@ -322,6 +340,8 @@ export interface DailyPackingSummary {
   pcsPerHour: number | null
   issues: number
   issuePieces: number
+  /** Every packer's idle minutes that day, summed -- see computePackIdleMinutes. */
+  idleMinutes: number
 }
 
 /** Month-to-date, every packer combined, one row per day -- today left out (it is the KPI cards
@@ -335,7 +355,7 @@ export async function getMonthlyPackingHistory(db: SupabaseClient, warehouseCode
   const sessions = await fetchAllRows((from, to) =>
     db
       .from('pack_sessions')
-      .select('session_id, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
+      .select('session_id, picker_id, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
       .eq('warehouse_code', warehouseCode)
       .gte('finished_at', sinceIso)
       .lt('finished_at', untilIso)
@@ -344,6 +364,9 @@ export async function getMonthlyPackingHistory(db: SupabaseClient, warehouseCode
       .range(from, to),
   )
   const byDay = new Map<string, { orders: number; pieces: number; seconds: number; issues: number; issuePieces: number }>()
+  // Idle time is a within-day concept -- gathered per day so a picker's last session of one day
+  // and first session of the next are never chained into an overnight "gap".
+  const sessionsByDay = new Map<string, typeof sessions>()
   for (const s of sessions) {
     const key = bangkokDateKey(s.finished_at)
     if (!key) continue
@@ -357,9 +380,18 @@ export async function getMonthlyPackingHistory(db: SupabaseClient, warehouseCode
       d.issues++
       if (s.result === 'issue_closed') d.issuePieces += Number(s.issue_pieces)
     }
+    ;(sessionsByDay.get(key) ?? sessionsByDay.set(key, []).get(key)!).push(s)
   }
   return [...byDay.entries()]
-    .map(([date, d]) => ({ date, orders: d.orders, pieces: d.pieces, pcsPerHour: d.seconds > 0 ? Math.round((d.pieces / d.seconds) * 3600) : null, issues: d.issues, issuePieces: d.issuePieces }))
+    .map(([date, d]) => ({
+      date,
+      orders: d.orders,
+      pieces: d.pieces,
+      pcsPerHour: d.seconds > 0 ? Math.round((d.pieces / d.seconds) * 3600) : null,
+      issues: d.issues,
+      issuePieces: d.issuePieces,
+      idleMinutes: Math.round([...computePackIdleMinutes(sessionsByDay.get(date) ?? []).values()].reduce((s, m) => s + m, 0)),
+    }))
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 

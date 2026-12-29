@@ -94,17 +94,25 @@ export function sessionSeconds(s: { started_at: string; finished_at: string | nu
 }
 
 /** Total idle minutes per packer for a day: the gap between finishing one order and scanning the
- * next, summed across every pair of consecutive sessions (sorted by start time). A packer's very
- * first session of the day starts no gap (nothing to measure from). Reporting a problem still
- * ends that session (finished_at is set) -- the gap to whatever the packer scans next is real
- * idle time from their own point of view, same as a normal finish, so only 'cancelled' sessions
- * (auto-closed stale/carried-over attempts, never real work) are excluded as boundaries; this is
- * independent of carried_seconds, which only ever affects a session's own duration, never the gap
- * between sessions. */
+ * next. Callers must pass every session whose `started_at` falls in that day (regardless of
+ * `finished_at`/`result` -- an still-open session included), NOT sessions filtered by
+ * `finished_at`, for two reasons:
+ *  1. Real-time: a gap is final the moment the NEXT session's `started_at` is recorded (the
+ *     picker scanned, so they're no longer idle) -- it doesn't need that next session to finish
+ *     first. Scoping by started_at lets an in-progress session still close out the prior gap.
+ *  2. A same-day Live Packing Monitor "Cancel" (app/api/pack-sessions/cancel) or the stale-session
+ *     cron finishes a session with result='cancelled' -- still a genuine moment the picker became
+ *     free again, so it's used as an anchor for the NEXT gap like any other finish. The ONLY
+ *     reason this stays safe from the cron's overnight case (a session started YESTERDAY, auto-
+ *     cancelled just after today's midnight with an artificial finished_at) is that such a
+ *     session's started_at is yesterday's, so it is never part of TODAY's input list at all --
+ *     bucketing by started_at keeps it fully out of today's numbers.
+ * Independent of carried_seconds, which only ever affects a session's own duration, never the gap
+ * between sessions. A packer's very first session of the day starts no gap (nothing to measure
+ * from), and a gap is only counted once the next session actually starts. */
 export function computePackIdleMinutes(sessions: { picker_id: string; started_at: string; finished_at: string | null; result: string | null }[]): Map<string, number> {
-  const byPicker = new Map<string, { started_at: string; finished_at: string }[]>()
+  const byPicker = new Map<string, { started_at: string; finished_at: string | null }[]>()
   for (const s of sessions) {
-    if (s.result === 'cancelled' || !s.finished_at) continue
     if (!byPicker.has(s.picker_id)) byPicker.set(s.picker_id, [])
     byPicker.get(s.picker_id)!.push({ started_at: s.started_at, finished_at: s.finished_at })
   }
@@ -113,9 +121,13 @@ export function computePackIdleMinutes(sessions: { picker_id: string; started_at
     if (list.length < 2) continue
     list.sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime())
     let total = 0
-    for (let i = 1; i < list.length; i++) {
-      const gapMinutes = (new Date(list[i].started_at).getTime() - new Date(list[i - 1].finished_at).getTime()) / 60000
-      if (gapMinutes > 0) total += gapMinutes
+    let anchor: number | null = null
+    for (const s of list) {
+      if (anchor !== null) {
+        const gapMinutes = (new Date(s.started_at).getTime() - anchor) / 60000
+        if (gapMinutes > 0) total += gapMinutes
+      }
+      anchor = s.finished_at ? new Date(s.finished_at).getTime() : null
     }
     if (total > 0) idleByPicker.set(pickerId, total)
   }

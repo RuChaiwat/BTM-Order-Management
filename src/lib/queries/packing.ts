@@ -243,23 +243,28 @@ export interface PackerProductivityRow {
 export async function getPackingProductivity(db: SupabaseClient, warehouseCode: string, dateKey: string) {
   const { sinceIso, untilIso } = bangkokDayRange(dateKey)
   // Paged: PostgREST's Max Rows cap would otherwise silently cut a busy day short.
-  const sessions = await fetchAllRows((from, to) =>
-    db
-      .from('pack_sessions')
-      .select('session_id, picker_id, station_code, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
-      .eq('warehouse_code', warehouseCode)
-      .gte('finished_at', sinceIso)
-      .lt('finished_at', untilIso)
-      .neq('result', 'cancelled')
-      .order('session_id')
-      .range(from, to),
-  )
+  const [sessions, idleSessions] = await Promise.all([
+    fetchAllRows((from, to) =>
+      db
+        .from('pack_sessions')
+        .select('session_id, picker_id, station_code, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
+        .eq('warehouse_code', warehouseCode)
+        .gte('finished_at', sinceIso)
+        .lt('finished_at', untilIso)
+        .neq('result', 'cancelled')
+        .order('session_id')
+        .range(from, to),
+    ),
+    // Idle time needs every session that STARTED this day (open or cancelled included) -- see
+    // computePackIdleMinutes -- not the finished_at-scoped list above, which exists for credited
+    // productivity figures and would hide a still-open session or delay/drop a cancelled one.
+    fetchAllRows((from, to) =>
+      db.from('pack_sessions').select('picker_id, started_at, finished_at, result').eq('warehouse_code', warehouseCode).gte('started_at', sinceIso).lt('started_at', untilIso).order('session_id').range(from, to),
+    ),
+  ])
   const packerIds = sessions.map((s) => s.picker_id)
   const [names, types] = await Promise.all([pickerNames(db, packerIds), pickerTypes(db, packerIds)])
-  // Sessions already exclude 'cancelled' at the query level, but computePackIdleMinutes is written
-  // to tolerate an unfiltered list too (it re-checks result itself), so this stays correct even if
-  // that filter ever changes.
-  const idleByPicker = computePackIdleMinutes(sessions)
+  const idleByPicker = computePackIdleMinutes(idleSessions)
 
   type Acc = { orders: number; pieces: number; seconds: number; issues: number; issuePieces: number; stations: Set<string> }
   const blank = (): Acc => ({ orders: 0, pieces: 0, seconds: 0, issues: 0, issuePieces: 0, stations: new Set() })
@@ -352,21 +357,24 @@ export async function getMonthlyPackingHistory(db: SupabaseClient, warehouseCode
   if (monthStart === today) return []
   const { sinceIso } = bangkokDayRange(monthStart)
   const { sinceIso: untilIso } = bangkokDayRange(today)
-  const sessions = await fetchAllRows((from, to) =>
-    db
-      .from('pack_sessions')
-      .select('session_id, picker_id, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
-      .eq('warehouse_code', warehouseCode)
-      .gte('finished_at', sinceIso)
-      .lt('finished_at', untilIso)
-      .neq('result', 'cancelled')
-      .order('session_id')
-      .range(from, to),
-  )
+  const [sessions, idleSessions] = await Promise.all([
+    fetchAllRows((from, to) =>
+      db
+        .from('pack_sessions')
+        .select('session_id, picker_id, started_at, finished_at, result, pieces, issue_pieces, short_pieces, carried_seconds')
+        .eq('warehouse_code', warehouseCode)
+        .gte('finished_at', sinceIso)
+        .lt('finished_at', untilIso)
+        .neq('result', 'cancelled')
+        .order('session_id')
+        .range(from, to),
+    ),
+    // Idle time needs every session that STARTED within the month (open/cancelled included) --
+    // see computePackIdleMinutes -- bucketed by its own started_at day, not the finished_at-scoped
+    // list above.
+    fetchAllRows((from, to) => db.from('pack_sessions').select('picker_id, started_at, finished_at, result').eq('warehouse_code', warehouseCode).gte('started_at', sinceIso).lt('started_at', untilIso).order('session_id').range(from, to)),
+  ])
   const byDay = new Map<string, { orders: number; pieces: number; seconds: number; issues: number; issuePieces: number }>()
-  // Idle time is a within-day concept -- gathered per day so a picker's last session of one day
-  // and first session of the next are never chained into an overnight "gap".
-  const sessionsByDay = new Map<string, typeof sessions>()
   for (const s of sessions) {
     const key = bangkokDateKey(s.finished_at)
     if (!key) continue
@@ -380,18 +388,35 @@ export async function getMonthlyPackingHistory(db: SupabaseClient, warehouseCode
       d.issues++
       if (s.result === 'issue_closed') d.issuePieces += Number(s.issue_pieces)
     }
-    ;(sessionsByDay.get(key) ?? sessionsByDay.set(key, []).get(key)!).push(s)
   }
-  return [...byDay.entries()]
-    .map(([date, d]) => ({
-      date,
-      orders: d.orders,
-      pieces: d.pieces,
-      pcsPerHour: d.seconds > 0 ? Math.round((d.pieces / d.seconds) * 3600) : null,
-      issues: d.issues,
-      issuePieces: d.issuePieces,
-      idleMinutes: Math.round([...computePackIdleMinutes(sessionsByDay.get(date) ?? []).values()].reduce((s, m) => s + m, 0)),
-    }))
+  // Idle time is a within-day concept -- gathered per day (by started_at) so a picker's last
+  // session of one day and first session of the next are never chained into an overnight "gap",
+  // and so every day with idle activity shows up even if a day itself had no finished_at-based
+  // credited work (e.g. every order that day ended up reported/cancelled).
+  const idleSessionsByDay = new Map<string, typeof idleSessions>()
+  for (const s of idleSessions) {
+    const key = bangkokDateKey(s.started_at)
+    if (!key) continue
+    ;(idleSessionsByDay.get(key) ?? idleSessionsByDay.set(key, []).get(key)!).push(s)
+  }
+  const idleMinutesByDay = new Map<string, number>()
+  for (const [date, daySessions] of idleSessionsByDay) {
+    idleMinutesByDay.set(date, Math.round([...computePackIdleMinutes(daySessions).values()].reduce((s, m) => s + m, 0)))
+  }
+  const allDates = new Set([...byDay.keys(), ...idleMinutesByDay.keys()])
+  return [...allDates]
+    .map((date) => {
+      const d = byDay.get(date) ?? { orders: 0, pieces: 0, seconds: 0, issues: 0, issuePieces: 0 }
+      return {
+        date,
+        orders: d.orders,
+        pieces: d.pieces,
+        pcsPerHour: d.seconds > 0 ? Math.round((d.pieces / d.seconds) * 3600) : null,
+        issues: d.issues,
+        issuePieces: d.issuePieces,
+        idleMinutes: idleMinutesByDay.get(date) ?? 0,
+      }
+    })
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
